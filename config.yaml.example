@@ -1,0 +1,106 @@
+# ARH - AI Research Helper 配置文件
+
+app_name: "ARH"
+debug: false
+command_prefix: "/"
+language: "zh-CN"
+
+# LLM 配置
+llm:
+  provider: "openai"  # openai / anthropic / qwen / deepseek / ollama
+  api_key: ""         # 建议通过环境变量 ARH_LLM_API_KEY 或 ${ARH_LLM_API_KEY} 设置
+  base_url: null      # 自定义 API 地址（可选，支持 ${ARH_LLM_BASE_URL} 替换）
+  model: "gpt-3.5-turbo"
+  temperature: 0.7
+  max_tokens: 2048
+  # LLM 故障转移（参考 OpenClaw）
+  fallback:
+    enabled: false
+    fallback_models: []  # 如 ["openai/gpt-4", "qwen/qwen-plus"]
+    cooldown_seconds: 300
+  # LLM 安全配置
+  security:
+    max_context_tokens: 128000
+    auto_compact_threshold: 100000
+    max_output_tokens: 4096
+
+# 爬虫配置
+crawler:
+  enabled_platforms:
+    - "arxiv"
+    - "huggingface"
+    - "github"
+  arxiv_frequency: "daily"
+  huggingface_frequency: "daily"
+  github_frequency: "hourly"
+  keywords:
+    - "大语言模型"
+    - "计算机视觉"
+    - "强化学习"
+  incremental: true
+  data_retention_days: 365
+
+# 网关配置
+gateway:
+  enabled_channels:
+    - "cli"
+    # - "telegram"
+    # - "feishu"
+    # - "wechat"
+  host: "127.0.0.1"
+  port: 8900
+  # 网关安全配置（参考 OpenClaw）
+  security:
+    auth_mode: "none"  # none / token / password
+    token: ""
+    password: ""
+    rate_limit: 30
+    bind_mode: "loopback"  # loopback / lan / auto
+
+# Telegram 通道配置
+telegram:
+  token: ""
+  allowed_users: []
+  group_require_mention: true
+  api_base_url: "https://api.telegram.org"
+
+# 飞书通道配置
+feishu:
+  app_id: ""
+  app_secret: ""
+  verification_token: ""
+  group_require_mention: false
+
+# 微信通道配置
+wechat:
+  app_id: ""
+  app_secret: ""
+  token: ""
+  webhook_mode: false
+
+# 数据库配置
+database:
+  engine: "sqlite"  # sqlite / mysql / postgresql
+  sqlite_path: "data/arh.db"
+  url: null
+  wal_mode: true  # 启用 SQLite WAL 模式（参考 AstrBot）
+
+# Redis 缓存配置
+redis:
+  enabled: false
+  url: "redis://localhost:6379/0"
+
+# 插件配置
+plugin:
+  enabled:
+    - "help"
+    - "daily_push"
+  disabled: []
+  extra_dirs: []
+
+# 记忆系统配置（参考 Claude Code）
+memory:
+  dir: "data/memory"
+  max_index_lines: 200
+  auto_extract: true
+  extract_interval_turns: 10

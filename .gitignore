@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+eggs/
+*.egg
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 环境变量和密钥
+.env
+.env.local
+.env.production
+
+# 数据目录
+data/
+!data/.gitkeep
+
+# 日志
+logs/
+*.log
+
+# 测试缓存
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 操作系统
+.DS_Store
+Thumbs.db
+
+# uv
+.python-version
+
+# Node (如果有前端)
+node_modules/
+package-lock.json

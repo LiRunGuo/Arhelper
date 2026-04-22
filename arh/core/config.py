@@ -1,0 +1,316 @@
+"""
+配置管理模块
+
+参考 AstrBot 的 pydantic 配置校验 + 自动完整性检查，
+以及 OpenClaw 的环境变量替换 + 多级回退设计，
+实现灵活的多层配置加载。
+
+增强特性：
+- ${ENV_VAR} 环境变量替换（参考 OpenClaw）
+- 配置完整性自动检查（参考 AstrBot，缺失项补全）
+- LLM 故障转移配置
+- 平台级安全策略配置
+"""
+
+import os
+import re
+from typing import Any, Dict, List, Optional
+
+import yaml
+from pydantic import BaseModel, Field
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+# ---- 环境变量替换（参考 OpenClaw 的 env-substitution.ts） ----
+
+def substitute_env_vars(value: Any) -> Any:
+    """递归替换配置值中的 ${VAR_NAME} 环境变量引用
+
+    支持：
+    - ${VAR_NAME} → 替换为环境变量值
+    - $${VAR} → 转义为字面 ${VAR}
+    - 缺失变量保持原样（不报错，避免阻塞启动）
+    """
+    if isinstance(value, str):
+        # 转义 $${...} → 临时标记
+        result = value.replace("$${", "%%ESCAPED_DOLLAR%%")
+
+        # 替换 ${VAR_NAME}
+        def replace_var(match):
+            var_name = match.group(1)
+            env_val = os.getenv(var_name)
+            if env_val is not None:
+                return env_val
+            # 缺失变量保持原样
+            return match.group(0)
+
+        result = re.sub(r"\$\{([A-Z_][A-Z0-9_]*)\}", replace_var, result)
+
+        # 恢复转义
+        result = result.replace("%%ESCAPED_DOLLAR%%", "${")
+        return result
+
+    elif isinstance(value, dict):
+        return {k: substitute_env_vars(v) for k, v in value.items()}
+    elif isinstance(value, list):
+        return [substitute_env_vars(item) for item in value]
+    return value
+
+
+# ---- 配置完整性检查（参考 AstrBot 的 check_config_integrity） ----
+
+def check_config_integrity(default: dict, current: dict, path: str = "") -> dict:
+    """递归检查配置完整性，缺失项自动补全，多余项保留
+
+    Args:
+        default: 默认配置
+        current: 当前配置
+        path: 当前路径（用于日志）
+
+    Returns:
+        补全后的配置
+    """
+    result = dict(current)
+    changed = False
+
+    for key, default_value in default.items():
+        if key not in result:
+            # 缺失项补全
+            result[key] = default_value
+            logger = __import__("logging").getLogger("arh.config")
+            logger.debug(f"配置补全: {path}.{key}")
+            changed = True
+        elif isinstance(default_value, dict) and isinstance(result.get(key), dict):
+            # 递归检查子配置
+            patched = check_config_integrity(default_value, result[key], f"{path}.{key}")
+            if patched != result[key]:
+                result[key] = patched
+                changed = True
+
+    return result
+
+
+# ---- 配置模型 ----
+
+class LLMFallbackConfig(BaseModel):
+    """LLM 故障转移配置（参考 OpenClaw 的 model-fallback.ts）"""
+    enabled: bool = Field(default=False, description="是否启用故障转移")
+    fallback_models: List[str] = Field(
+        default=[],
+        description="故障转移模型列表（如 ['openai/gpt-4', 'qwen/qwen-plus']）",
+    )
+    cooldown_seconds: int = Field(default=300, description="认证失败冷却时间（秒）")
+
+
+class LLMSecurityConfig(BaseModel):
+    """LLM 安全配置"""
+    max_context_tokens: int = Field(default=128000, description="最大上下文 token 数")
+    auto_compact_threshold: int = Field(default=100000, description="自动压缩阈值")
+    max_output_tokens: int = Field(default=4096, description="最大输出 token 数")
+
+
+class LLMProviderConfig(BaseModel):
+    """LLM 提供商配置"""
+    provider: str = Field(default="openai", description="LLM 提供商（openai/anthropic/qwen/deepseek/ollama）")
+    api_key: str = Field(default="", description="API 密钥")
+    base_url: Optional[str] = Field(default=None, description="自定义 API 地址")
+    model: str = Field(default="gpt-3.5-turbo", description="默认模型名称")
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="生成温度")
+    max_tokens: int = Field(default=2048, ge=1, description="最大生成 token 数")
+    fallback: LLMFallbackConfig = Field(default_factory=LLMFallbackConfig)
+    security: LLMSecurityConfig = Field(default_factory=LLMSecurityConfig)
+
+
+class CrawlerConfig(BaseModel):
+    """爬虫模块配置"""
+    enabled_platforms: List[str] = Field(
+        default=["arxiv", "huggingface", "github", "openreview"],
+        description="启用的爬取平台",
+    )
+    arxiv_frequency: str = Field(default="daily", description="Arxiv 爬取频率")
+    huggingface_frequency: str = Field(default="daily", description="HuggingFace 爬取频率")
+    github_frequency: str = Field(default="hourly", description="Github Trending 爬取频率")
+    openreview_frequency: str = Field(default="weekly", description="OpenReview 爬取频率")
+    keywords: List[str] = Field(default=[], description="核心关键词过滤")
+    incremental: bool = Field(default=True, description="是否增量爬取")
+    data_retention_days: int = Field(default=365, ge=1, description="数据保留天数")
+
+
+class GatewaySecurityConfig(BaseModel):
+    """网关安全配置（参考 OpenClaw 的 auth 设计）"""
+    auth_mode: str = Field(default="none", description="认证模式（none/token/password）")
+    token: str = Field(default="", description="认证 Token")
+    password: str = Field(default="", description="认证密码")
+    rate_limit: int = Field(default=30, description="每分钟最大请求数")
+    bind_mode: str = Field(default="loopback", description="绑定模式（loopback/lan/auto）")
+
+
+class GatewayConfig(BaseModel):
+    """网关/接入层配置"""
+    enabled_channels: List[str] = Field(
+        default=["cli"],
+        description="启用的消息通道（cli/telegram/feishu/wechat）",
+    )
+    host: str = Field(default="127.0.0.1", description="服务绑定地址")
+    port: int = Field(default=8900, ge=1, le=65535, description="服务端口")
+    security: GatewaySecurityConfig = Field(default_factory=GatewaySecurityConfig)
+
+
+class TelegramChannelConfig(BaseModel):
+    """Telegram 通道配置"""
+    token: str = Field(default="", description="Telegram Bot Token")
+    allowed_users: List[int] = Field(default=[], description="允许的用户 ID")
+    group_require_mention: bool = Field(default=True, description="群组中是否需要 @提及")
+    api_base_url: str = Field(default="https://api.telegram.org", description="API 基础 URL")
+
+
+class FeishuChannelConfig(BaseModel):
+    """飞书通道配置"""
+    app_id: str = Field(default="", description="飞书应用 ID")
+    app_secret: str = Field(default="", description="飞书应用密钥")
+    verification_token: str = Field(default="", description="事件订阅验证令牌")
+    group_require_mention: bool = Field(default=False, description="群组中是否需要 @提及")
+
+
+class WechatChannelConfig(BaseModel):
+    """微信通道配置"""
+    app_id: str = Field(default="", description="微信公众号 AppID")
+    app_secret: str = Field(default="", description="微信公众号 AppSecret")
+    token: str = Field(default="", description="消息校验 Token")
+    webhook_mode: bool = Field(default=False, description="是否使用 Webhook 模式")
+
+
+class DatabaseConfig(BaseModel):
+    """数据库配置"""
+    engine: str = Field(default="sqlite", description="数据库引擎（sqlite/mysql/postgresql）")
+    sqlite_path: str = Field(default="data/arh.db", description="SQLite 数据库路径")
+    url: Optional[str] = Field(default=None, description="数据库连接 URL（mysql/postgresql）")
+    wal_mode: bool = Field(default=True, description="是否启用 SQLite WAL 模式")
+
+
+class RedisConfig(BaseModel):
+    """Redis 缓存配置"""
+    enabled: bool = Field(default=False, description="是否启用 Redis")
+    url: str = Field(default="redis://localhost:6379/0", description="Redis 连接地址")
+
+
+class PluginConfig(BaseModel):
+    """插件配置"""
+    enabled: List[str] = Field(default=["help", "daily_push"], description="启用的插件列表")
+    disabled: List[str] = Field(default=[], description="禁用的插件列表")
+    extra_dirs: List[str] = Field(default=[], description="额外插件目录")
+
+
+class MemoryConfig(BaseModel):
+    """记忆系统配置"""
+    dir: str = Field(default="data/memory", description="记忆存储目录")
+    max_index_lines: int = Field(default=200, description="索引最大行数")
+    auto_extract: bool = Field(default=True, description="是否自动提取记忆")
+    extract_interval_turns: int = Field(default=10, description="每 N 轮对话提取一次记忆")
+
+
+class InteractionConfig(BaseModel):
+    """交互系统配置"""
+    wake_prefix: List[str] = Field(default=["/"], description="唤醒前缀列表")
+    friend_auto_wake: bool = Field(default=True, description="私聊是否自动唤醒")
+    ignore_at_all: bool = Field(default=False, description="是否忽略@全体")
+    reply_prefix: str = Field(default="", description="回复前缀")
+    reply_with_mention: bool = Field(default=False, description="回复时@提及发送者")
+    reply_with_quote: bool = Field(default=False, description="回复时引用原消息")
+    segmented_reply_enabled: bool = Field(default=False, description="是否启用分段回复（科研场景默认关闭）")
+    segmented_reply_words_threshold: int = Field(default=150, description="分段回复字数阈值")
+    segmented_reply_interval: List[float] = Field(default=[1.5, 3.5], description="分段回复间隔范围（秒）")
+
+
+class ARHConfig(BaseModel):
+    """ARH 核心配置"""
+    app_name: str = Field(default="ARH", description="应用名称")
+    debug: bool = Field(default=False, description="调试模式")
+    command_prefix: str = Field(default="/", description="指令前缀")
+    language: str = Field(default="zh-CN", description="语言设置")
+
+    llm: LLMProviderConfig = Field(default_factory=LLMProviderConfig)
+    crawler: CrawlerConfig = Field(default_factory=CrawlerConfig)
+    gateway: GatewayConfig = Field(default_factory=GatewayConfig)
+    telegram: TelegramChannelConfig = Field(default_factory=TelegramChannelConfig)
+    feishu: FeishuChannelConfig = Field(default_factory=FeishuChannelConfig)
+    wechat: WechatChannelConfig = Field(default_factory=WechatChannelConfig)
+    database: DatabaseConfig = Field(default_factory=DatabaseConfig)
+    redis: RedisConfig = Field(default_factory=RedisConfig)
+    plugin: PluginConfig = Field(default_factory=PluginConfig)
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    interaction: InteractionConfig = Field(default_factory=InteractionConfig)
+
+    @classmethod
+    def from_yaml(cls, config_path: str = "config.yaml") -> "ARHConfig":
+        """从 YAML 配置文件加载配置"""
+        if os.path.exists(config_path):
+            with open(config_path, "r", encoding="utf-8") as f:
+                config_data = yaml.safe_load(f) or {}
+
+            # 1. 环境变量替换（参考 OpenClaw）
+            config_data = substitute_env_vars(config_data)
+
+            # 2. 配置完整性检查（参考 AstrBot）
+            default_data = cls().model_dump()
+            config_data = check_config_integrity(default_data, config_data)
+
+            return cls(**config_data)
+        return cls()
+
+    @classmethod
+    def load(cls, config_path: str = "config.yaml") -> "ARHConfig":
+        """加载配置（环境变量 > 配置文件 > 默认值）"""
+        config = cls.from_yaml(config_path)
+
+        # 直接环境变量覆盖（最高优先级）
+        env_overrides = {
+            "ARH_LLM_API_KEY": ("llm", "api_key"),
+            "ARH_LLM_BASE_URL": ("llm", "base_url"),
+            "ARH_LLM_MODEL": ("llm", "model"),
+            "ARH_GATEWAY_PORT": ("gateway", "port"),
+            "ARH_GATEWAY_TOKEN": ("gateway", "security", "token"),
+        }
+
+        for env_var, config_path_tuple in env_overrides.items():
+            env_val = os.getenv(env_var)
+            if env_val is not None:
+                obj = config
+                for attr in config_path_tuple[:-1]:
+                    obj = getattr(obj, attr)
+                attr_name = config_path_tuple[-1]
+                current = getattr(obj, attr_name)
+                # 类型转换
+                if isinstance(current, int):
+                    env_val = int(env_val)
+                elif isinstance(current, float):
+                    env_val = float(env_val)
+                elif isinstance(current, bool):
+                    env_val = env_val.lower() in ("true", "1", "yes")
+                setattr(obj, attr_name, env_val)
+
+        # 特殊处理
+        if os.getenv("ARH_DEBUG"):
+            config.debug = os.getenv("ARH_DEBUG").lower() in ("true", "1", "yes")
+
+        return config
+
+
+# 全局配置实例（延迟初始化）
+_config: Optional[ARHConfig] = None
+
+
+def get_config(config_path: str = "config.yaml") -> ARHConfig:
+    """获取全局配置实例"""
+    global _config
+    if _config is None:
+        _config = ARHConfig.load(config_path)
+    return _config
+
+
+def reset_config():
+    """重置配置实例（用于测试）"""
+    global _config
+    _config = None
