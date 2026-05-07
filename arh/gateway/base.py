@@ -69,6 +69,8 @@ class UnifiedMessage:
     at_user_ids: List[str] = field(default_factory=list)  # @了谁
     is_reply_to_bot: bool = False       # 是否回复机器人消息
     wake_prefix: str = ""               # 匹配到的唤醒前缀
+    auth_token: str = ""                 # 认证 Token（API/通道传入）
+    auth_password: str = ""              # 认证密码（API/通道传入）
 
     @property
     def unified_msg_origin(self) -> str:
