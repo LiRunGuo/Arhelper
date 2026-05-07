@@ -59,6 +59,40 @@ def substitute_env_vars(value: Any) -> Any:
     return value
 
 
+# ---- .env 加载（KEY=VALUE 简单格式，参考 python-dotenv 但更轻量） ----
+
+def _load_env_file(env_path) -> None:
+    """从 .env 文件加载 KEY=VALUE 到 os.environ（不覆盖已设置的）
+
+    支持格式：
+        KEY=value
+        KEY="quoted value"
+        KEY='single quoted'
+        # 注释行跳过
+        空行跳过
+    """
+    import os as _os
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if "=" not in line:
+                    continue
+                k, _, v = line.partition("=")
+                k = k.strip()
+                v = v.strip()
+                # 去引号
+                if (v.startswith('"') and v.endswith('"')) or \
+                   (v.startswith("'") and v.endswith("'")):
+                    v = v[1:-1]
+                # 不覆盖已在 os.environ 里的（命令行/shell 优先级高）
+                _os.environ.setdefault(k, v)
+    except Exception:
+        pass
+
+
 # ---- 配置完整性检查（参考 AstrBot 的 check_config_integrity） ----
 
 def check_config_integrity(default: dict, current: dict, path: str = "") -> dict:
@@ -119,6 +153,12 @@ class LLMProviderConfig(BaseModel):
     model: str = Field(default="gpt-3.5-turbo", description="默认模型名称")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="生成温度")
     max_tokens: int = Field(default=2048, ge=1, description="最大生成 token 数")
+    # 流式 + 超时（参考 OpenHarness，避免长响应被硬 deadline 杀死）
+    stream: bool = Field(default=True, description="启用 stream=True")
+    first_chunk_timeout: float = Field(default=60.0, description="首 chunk 超时秒数")
+    idle_timeout: float = Field(default=45.0, description="相邻 chunk 间最大空闲秒数")
+    hard_deadline: float = Field(default=600.0, description="整个请求的硬上限秒数")
+    connect_timeout: float = Field(default=15.0, description="httpx 连接超时秒数")
     fallback: LLMFallbackConfig = Field(default_factory=LLMFallbackConfig)
     security: LLMSecurityConfig = Field(default_factory=LLMSecurityConfig)
 
@@ -246,6 +286,25 @@ class ARHConfig(BaseModel):
     @classmethod
     def from_yaml(cls, config_path: str = "config.yaml") -> "ARHConfig":
         """从 YAML 配置文件加载配置"""
+        # 优先从 ARH_HOME 自动选 config.yaml
+        if config_path == "config.yaml":
+            try:
+                from arh.core.paths import get_config_path
+                resolved = get_config_path()
+                if resolved.exists():
+                    config_path = str(resolved)
+            except Exception:
+                pass
+
+        # 自动加载 ~/.arh/.env（用 python-dotenv，不强制依赖）
+        try:
+            from arh.core.paths import get_env_path
+            env_file = get_env_path()
+            if env_file.exists():
+                _load_env_file(env_file)
+        except Exception:
+            pass
+
         if os.path.exists(config_path):
             with open(config_path, "r", encoding="utf-8") as f:
                 config_data = yaml.safe_load(f) or {}

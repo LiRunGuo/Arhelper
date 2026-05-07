@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel as APIModel
 
 from arh.core.logger import get_logger
@@ -98,6 +99,11 @@ def create_app() -> FastAPI:
 def _register_routes(app: FastAPI) -> None:
     """注册 API 路由"""
 
+    @app.get("/")
+    async def root():
+        """根路径重定向到 API 文档"""
+        return RedirectResponse(url="/docs")
+
     @app.get("/api/health")
     async def health_check():
         """健康检查"""
@@ -161,18 +167,54 @@ def _register_routes(app: FastAPI) -> None:
     @app.post("/api/chat")
     async def chat(req: ChatRequest):
         """通用对话"""
-        from arh.interaction.context import context_manager
         from arh.interaction.nlu import get_nlu, Intent
-        from arh.llm.prompt import PromptTemplates
-        from arh.llm.registry import llm_registry
-        from arh.core.config import get_config
 
         nlu = get_nlu()
         parsed = nlu.parse(req.message)
 
+        # 搜索论文意图
+        if parsed.intent == Intent.SEARCH_PAPER:
+            query = parsed.params.get("query", "")
+            if query:
+                from arh.research.recommender import recommender
+                results = await recommender.recommend_papers(query=query)
+                if results:
+                    reply_parts = [f"搜索结果（共 {len(results)} 篇）："]
+                    for i, r in enumerate(results, 1):
+                        title = r.get("title", "无标题")
+                        url = r.get("url", "")
+                        authors = r.get("authors", [])
+                        published = r.get("published", "")
+                        abstract = r.get("abstract", "")
+                        source = r.get("source", "")
+                        reply_parts.append(f"\n{i}. {title}")
+                        if authors:
+                            author_str = ", ".join(authors[:3])
+                            if len(authors) > 3:
+                                author_str += " 等"
+                            reply_parts.append(f"   作者: {author_str}")
+                        if published:
+                            reply_parts.append(f"   发布: {published[:10]}")
+                        if url:
+                            reply_parts.append(f"   链接: {url}")
+                        if abstract:
+                            short_abstract = abstract[:200] + "..." if len(abstract) > 200 else abstract
+                            reply_parts.append(f"   摘要: {short_abstract}")
+                        if source == "arxiv_live":
+                            reply_parts.append("   [实时搜索结果]")
+                    return {"reply": "\n".join(reply_parts)}
+                else:
+                    return {"reply": "未找到相关论文。建议尝试更具体的关键词，如英文术语。"}
+            return {"reply": "请提供搜索关键词。"}
+
         # 简单对话走 LLM
         if parsed.intent == Intent.CHAT:
             try:
+                from arh.interaction.context import context_manager
+                from arh.llm.prompt import PromptTemplates
+                from arh.llm.registry import llm_registry
+                from arh.core.config import get_config
+
                 config = get_config()
                 provider_cls = llm_registry.get(config.llm.provider)
                 if provider_cls:

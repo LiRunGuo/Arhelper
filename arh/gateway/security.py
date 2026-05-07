@@ -1,0 +1,95 @@
+"""
+安全守卫 — 白名单/黑名单/DM 配对/频率限制
+
+参考 OpenClaw 的 SecurityPolicy 设计，
+在 Gateway 层统一做安全检查，让后续 Agent Runtime 接收到的都是已鉴权的请求。
+
+职责：
+- check(): 一次综合检查，返回 SecurityDecision
+- 支持 DM/群组白名单
+- 支持按 unified_msg_origin 的频率限制
+"""
+
+import time
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Set
+
+from arh.core.logger import get_logger
+from arh.gateway.base import UnifiedMessage
+
+logger = get_logger(__name__)
+
+
+@dataclass
+class SecurityDecision:
+    """安全检查决策"""
+    allowed: bool = True
+    reason: str = ""                   # 若 allowed=False，给出原因
+    reply_on_deny: Optional[str] = None  # 若需要返回给用户的文字，填此字段
+
+
+class SecurityGuard:
+    """安全守卫
+
+    统一管理：
+    - 白名单（user_id、group_id）
+    - 黑名单
+    - 频率限制（滑动窗口）
+    """
+
+    def __init__(
+        self,
+        dm_whitelist: Optional[List[str]] = None,
+        group_whitelist: Optional[List[str]] = None,
+        blacklist: Optional[List[str]] = None,
+        rate_limit_per_min: int = 30,
+    ):
+        # 空白名单 = 所有人允许（开发/个人场景）
+        self._dm_whitelist: Set[str] = set(dm_whitelist or [])
+        self._group_whitelist: Set[str] = set(group_whitelist or [])
+        self._blacklist: Set[str] = set(blacklist or [])
+        self._rate_limit = rate_limit_per_min
+        self._window_seconds = 60
+        self._request_times: Dict[str, List[float]] = {}
+
+    def check(self, message: UnifiedMessage) -> SecurityDecision:
+        """综合安全检查
+
+        Args:
+            message: 统一消息
+
+        Returns:
+            SecurityDecision
+        """
+        # 1. 黑名单
+        if message.user_id in self._blacklist:
+            logger.warning(f"黑名单拒绝: {message.user_id}")
+            return SecurityDecision(allowed=False, reason="blacklisted")
+
+        # 2. 白名单
+        if message.is_group:
+            if self._group_whitelist and message.chat_id not in self._group_whitelist:
+                logger.info(f"群组不在白名单: {message.chat_id}")
+                return SecurityDecision(allowed=False, reason="group_not_whitelisted")
+        else:
+            if self._dm_whitelist and message.user_id not in self._dm_whitelist:
+                logger.info(f"用户不在 DM 白名单: {message.user_id}")
+                return SecurityDecision(allowed=False, reason="user_not_whitelisted")
+
+        # 3. 频率限制
+        if self._rate_limit > 0:
+            user_key = message.unified_msg_origin
+            now = time.time()
+            times = self._request_times.setdefault(user_key, [])
+            # 清理过期
+            times[:] = [t for t in times if now - t < self._window_seconds]
+            if len(times) >= self._rate_limit:
+                logger.warning(f"频率限制: {user_key}")
+                return SecurityDecision(
+                    allowed=False,
+                    reason="rate_limited",
+                    reply_on_deny="请求过于频繁，请稍后再试。",
+                )
+            times.append(now)
+
+        return SecurityDecision(allowed=True)

@@ -40,20 +40,18 @@ class MemoryInjectStage(BaseStage):
 
         # 1. 注入持久记忆（用户偏好、项目信息）
         try:
-            persistent = memory_manager.persistent
-            if persistent and user_id:
-                context = persistent.get_relevant_context(
-                    query=event.message.content,
-                    user_id=user_id,
-                )
-                if context:
-                    memory_parts.append(f"[用户记忆]\n{context}")
+            context = memory_manager.get_relevant_context(
+                query=event.message.content,
+                user_id=user_id,
+            )
+            if context:
+                memory_parts.append(f"[用户记忆]\n{context}")
         except Exception as e:
             logger.debug(f"注入持久记忆失败: {e}")
 
         # 2. 注入会话记忆（短期工作记忆）
         try:
-            session_mem = memory_manager.get_session(session_id)
+            session_mem = memory_manager.get_session_memory(session_id)
             if session_mem:
                 context_str = session_mem.to_context_string()
                 if context_str:

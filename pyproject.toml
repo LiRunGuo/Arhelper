@@ -47,7 +47,10 @@ dev = [
 ]
 
 [project.scripts]
-arh = "main:main_sync"
+arh = "arh.cli_entry:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["arh"]
 
 [build-system]
 requires = ["hatchling"]

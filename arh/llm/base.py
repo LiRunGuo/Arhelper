@@ -13,20 +13,51 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 
+class ToolCall:
+    """LLM 工具调用请求"""
+
+    def __init__(self, id: str, name: str, arguments: str):
+        self.id = id          # 工具调用的唯一 ID
+        self.name = name      # 工具名称
+        self.arguments = arguments  # JSON 格式的参数字符串
+
+    def parse_arguments(self) -> Dict[str, Any]:
+        """解析参数 JSON
+
+        返回解析后的字典。非 dict 结果或解析失败返回空字典，
+        由 AgentLoop 层记录警告日志。
+        """
+        import json
+        try:
+            result = json.loads(self.arguments)
+            if isinstance(result, dict):
+                return result
+            return {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+
 class LLMResponse:
     """LLM 响应封装"""
 
     def __init__(
         self,
-        content: str,
+        content: str = "",
         model: str = "",
         usage: Optional[Dict[str, int]] = None,
         finish_reason: str = "stop",
+        tool_calls: Optional[List[ToolCall]] = None,
     ):
         self.content = content
         self.model = model
         self.usage = usage or {}
         self.finish_reason = finish_reason
+        self.tool_calls = tool_calls or []
+
+    @property
+    def has_tool_calls(self) -> bool:
+        """是否包含工具调用"""
+        return len(self.tool_calls) > 0
 
     def __str__(self) -> str:
         return self.content
@@ -52,10 +83,11 @@ class BaseLLMProvider(ABC):
     @abstractmethod
     async def chat(
         self,
-        messages: List[Dict[str, str]],
+        messages: List[Dict[str, Any]],
         model: Optional[str] = None,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        tools: Optional[List[Dict[str, Any]]] = None,
     ) -> LLMResponse:
         """对话调用
 
@@ -64,9 +96,10 @@ class BaseLLMProvider(ABC):
             model: 模型名称（覆盖默认配置）
             temperature: 生成温度
             max_tokens: 最大生成 token 数
+            tools: OpenAI function calling 格式的工具列表
 
         Returns:
-            LLMResponse 对象
+            LLMResponse 对象（可能包含 tool_calls）
         """
         pass
 

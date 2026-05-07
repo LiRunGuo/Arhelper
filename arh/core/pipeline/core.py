@@ -285,9 +285,35 @@ class IntentHandleStage(BaseStage):
                 from arh.research.recommender import recommender
                 results = await recommender.recommend_papers(query=query)
                 if results:
-                    event.set_reply(f"搜索「{query}」的结果：\n功能完善中...")
+                    reply_parts = [f"搜索「{query}」的结果（共 {len(results)} 篇）："]
+                    for i, r in enumerate(results, 1):
+                        title = r.get("title", "无标题")
+                        url = r.get("url", "")
+                        authors = r.get("authors", [])
+                        published = r.get("published", "")
+                        abstract = r.get("abstract", "")
+                        source = r.get("source", "")
+
+                        reply_parts.append(f"\n{i}. {title}")
+                        if authors:
+                            author_str = ", ".join(authors[:3])
+                            if len(authors) > 3:
+                                author_str += " 等"
+                            reply_parts.append(f"   作者: {author_str}")
+                        if published:
+                            reply_parts.append(f"   发布: {published[:10]}")
+                        if url:
+                            reply_parts.append(f"   链接: {url}")
+                        if abstract:
+                            # 摘要截断
+                            short_abstract = abstract[:200] + "..." if len(abstract) > 200 else abstract
+                            reply_parts.append(f"   摘要: {short_abstract}")
+                        if source == "arxiv_live":
+                            reply_parts.append("   [实时搜索结果]")
+
+                    event.set_reply("\n".join(reply_parts))
                 else:
-                    event.set_reply(f"未找到与「{query}」相关的论文。")
+                    event.set_reply(f"未找到与「{query}」相关的论文。建议尝试更具体的关键词，如英文术语。")
             else:
                 event.set_reply("请提供搜索关键词。")
             event.stop_propagation = True
@@ -330,12 +356,20 @@ class IntentHandleStage(BaseStage):
 class LLMChatStage(BaseStage):
     """LLM 对话 Stage（兜底处理）
 
-    支持流式输出：对于实现了 StreamingMixin 的适配器，
-    使用 AsyncGenerator yield 实现流式回复。
+    支持工具调用循环（Agent Loop）和流式输出。
+
+    核心改造：
+    - 使用 AgentLoop 实现 LLM → tool_call → 执行 → 结果回传 → 循环
+    - 工具注册表自动发现并注册可用工具
+    - 对于实现了 StreamingMixin 的适配器，使用 AsyncGenerator yield 实现流式回复
 
     注意：因为 Python 不允许在同一个函数中混用 return value 和 yield，
     流式和非流式路径通过 _process_streaming 和 _process_normal 分离。
     """
+
+    def __init__(self, enable_tools: bool = True, max_tool_turns: int = 30):
+        self.enable_tools = enable_tools
+        self.max_tool_turns = max_tool_turns
 
     async def process(self, event: PipelineEvent) -> Union[bool, AsyncGenerator[None, None]]:
         from arh.interaction.nlu import Intent
@@ -352,10 +386,9 @@ class LLMChatStage(BaseStage):
             return await self._process_normal(event)
 
     async def _process_normal(self, event: PipelineEvent) -> bool:
-        """非流式处理路径"""
+        """非流式处理路径（支持工具调用循环）"""
         from arh.llm.prompt import PromptTemplates
         from arh.llm.registry import llm_registry
-        from arh.interaction.context import context_manager
         from arh.core.config import get_config
 
         try:
@@ -366,23 +399,110 @@ class LLMChatStage(BaseStage):
                 return True
 
             provider = provider_cls(config.llm.model_dump())
+
+            # 故障转移：如果配置了 fallback，包装 provider
+            if config.llm.fallback.enabled and config.llm.fallback.fallback_models:
+                from arh.llm.providers.fallback_provider import FallbackProvider
+                provider = FallbackProvider(
+                    primary=provider,
+                    fallback_models=config.llm.fallback.fallback_models,
+                    cooldown_seconds=config.llm.fallback.cooldown_seconds,
+                )
+
             history = self._get_history(event)
             system_prompt = self._build_system_prompt(event)
 
-            messages = [{"role": "system", "content": system_prompt}]
-            messages.extend(history)
+            messages = list(history)
             messages.append({"role": "user", "content": event.message.content})
 
-            response = await provider.chat(messages)
-            event.set_reply(response.content)
+            # 使用 AgentLoop（带工具调用）
+            if self.enable_tools:
+                from arh.tools.registry import tool_registry
+                from arh.core.agent_loop import AgentLoop
+                from arh.core.compact import AutoCompactor
+
+                # 确保工具已发现
+                if not tool_registry.list_tools():
+                    tool_registry.auto_discover()
+
+                # 创建 AutoCompactor（上下文自动压缩）
+                compact_threshold = getattr(config.llm, 'security', None)
+                if compact_threshold:
+                    compact_threshold = getattr(compact_threshold, 'auto_compact_threshold', 100000)
+                else:
+                    compact_threshold = 100000
+                compactor = AutoCompactor(
+                    provider=provider,
+                    max_tokens=compact_threshold,
+                    keep_recent_turns=4,
+                )
+
+                # 自动 Checkpoint：若当前会话有 in_progress 任务，挂载快照回调
+                final_compact_cb = compactor.compact
+                try:
+                    from arh.runtime.task_store import task_store
+                    from arh.runtime.checkpoint import make_compact_with_checkpoint
+
+                    session_id = event.metadata.get("session_id", "")
+                    runtime_id = event.metadata.get("runtime_id", "default")
+                    if session_id:
+                        in_progress = task_store.list(
+                            session_id=session_id,
+                            status="in_progress",
+                            limit=1,
+                        )
+                        if in_progress:
+                            active_task = in_progress[0]
+                            final_compact_cb = make_compact_with_checkpoint(
+                                task_id=active_task.id,
+                                runtime_id=runtime_id,
+                                session_id=session_id,
+                                save_every_n_turns=2,
+                                inner_compact=compactor.compact,
+                            )
+                            logger.info(
+                                f"[Checkpoint] 自动挂载到 task #{active_task.id} "
+                                f"(每 2 轮快照一次)"
+                            )
+                except Exception as e:
+                    logger.debug(f"Checkpoint 自动挂载失败: {e}")
+
+                loop = AgentLoop(
+                    provider=provider,
+                    tool_registry=tool_registry,
+                    max_turns=self.max_tool_turns,
+                    compact_callback=final_compact_cb,
+                )
+                result = await loop.run(
+                    messages=messages,
+                    system_prompt=system_prompt,
+                )
+                reply_content = result.content
+
+                # 如果有工具调用，附加工具调用信息到 metadata
+                if result.tool_calls_made > 0:
+                    event.metadata["tool_calls_made"] = result.tool_calls_made
+                    event.metadata["tool_loop_turns"] = result.turns
+                    logger.info(f"Agent Loop 完成: {result.turns} 轮, {result.tool_calls_made} 次工具调用")
+            else:
+                # 无工具调用，直接对话
+                messages.insert(0, {"role": "system", "content": system_prompt})
+                response = await provider.chat(messages)
+                reply_content = response.content
+
+            event.set_reply(reply_content)
             event.stop_propagation = True
 
-            self._save_context(event, response.content)
+            self._save_context(event, reply_content)
             return False
 
+        except PermissionError as e:
+            logger.error(f"LLM 认证失败: {e}")
+            event.set_reply(f"LLM 认证失败：请检查 API Key 是否正确配置。详情: {e}")
+            return True
         except Exception as e:
             logger.error(f"LLM 对话失败: {e}", exc_info=True)
-            event.set_reply("对话功能需要配置 LLM 后使用。")
+            event.set_reply(f"LLM 调用失败: {e}")
             return True
 
     async def _process_streaming(self, event: PipelineEvent) -> AsyncGenerator[None, None]:
@@ -411,16 +531,44 @@ class LLMChatStage(BaseStage):
             return ctx.get_messages(max_turns=5)
 
     def _build_system_prompt(self, event: PipelineEvent) -> str:
-        """构建 system prompt"""
-        from arh.llm.prompt import PromptTemplates
-        system_prompt = event.metadata.get("system_prompt", PromptTemplates.SYSTEM_PROMPT)
-        memory_context = event.metadata.get("memory_context", "")
-        if memory_context:
-            system_prompt = f"{system_prompt}\n\n{memory_context}"
-        return system_prompt
+        """动态构建 system prompt（分层组装：Identity + Tools + Persona + Memory + Channel）"""
+        from arh.llm.prompt import ContextBuilder
+
+        # 获取工具 schema
+        tools = None
+        if self.enable_tools:
+            from arh.tools.registry import tool_registry
+            if tool_registry.list_tools():
+                tools = tool_registry.to_api_schemas()
+
+        # 获取人格提示词
+        persona_prompt = None
+        conv_id = event.metadata.get("conversation_id")
+        if conv_id:
+            try:
+                from arh.interaction.persona import persona_manager
+                persona = persona_manager.resolve_for_conversation(conv_id)
+                if persona and persona.system_prompt:
+                    persona_prompt = persona.system_prompt
+            except Exception:
+                pass
+
+        # 获取记忆上下文
+        memory_context = event.metadata.get("memory_context")
+
+        # 通道
+        channel = event.message.channel if event.message else None
+
+        builder = ContextBuilder()
+        return builder.build(
+            tools=tools,
+            persona_prompt=persona_prompt,
+            memory_context=memory_context,
+            channel=channel,
+        )
 
     def _save_context(self, event: PipelineEvent, reply_content: str) -> None:
-        """保存上下文"""
+        """保存上下文 + 自动记忆提取"""
         conv_id = event.metadata.get("conversation_id")
         if conv_id:
             from arh.data.conversation import conversation_manager
@@ -437,6 +585,21 @@ class LLMChatStage(BaseStage):
             ctx.add_message("user", event.message.content)
             if reply_content:
                 ctx.add_message("assistant", reply_content)
+
+        # 自动记忆提取：从用户消息中提取偏好/研究方向等
+        try:
+            from arh.interaction.auto_memory import auto_memory_extractor
+            session_id = event.message.unified_msg_origin
+            user_id = event.message.user_id
+            saved = auto_memory_extractor.process_turn(
+                session_id=session_id,
+                user_id=user_id,
+                user_message=event.message.content,
+            )
+            if saved > 0:
+                logger.info(f"自动记忆提取: 保存了 {saved} 条记忆")
+        except Exception as e:
+            logger.debug(f"自动记忆提取失败: {e}")
 
 
 class FormatStage(BaseStage):
@@ -493,13 +656,12 @@ class RespondStage(BaseStage):
 
 
 def create_default_pipeline() -> Pipeline:
-    """创建默认 Pipeline（8 阶段，保持向后兼容）
+    """创建默认 Pipeline（向后兼容）
 
-    完整 10 阶段 Pipeline 在各模块就绪后通过 create_full_pipeline() 创建。
+    注：WhitelistCheckStage / RateLimitStage 已上提到 Gateway 层，
+    Pipeline 不再内置这两个 Stage。旧代码如果需要，可手动 add_stage。
     """
     pipeline = Pipeline()
-    pipeline.add_stage(WhitelistCheckStage())
-    pipeline.add_stage(RateLimitStage())
     pipeline.add_stage(NLUStage())
     pipeline.add_stage(PluginDispatchStage())
     pipeline.add_stage(IntentHandleStage())
@@ -514,20 +676,19 @@ def create_full_pipeline(
     interaction_config: Any = None,
     bot_user_id: str = "",
 ) -> Pipeline:
-    """创建完整 10 阶段 Pipeline
+    """创建完整 Pipeline（Agent Runtime 内部使用）
 
-    对标 AstrBot 的 9 阶段 + 新增 MemoryInject：
+    注：WhitelistCheckStage / RateLimitStage 已上提到 Gateway 层，
+    此 Pipeline 只负责 Agent 内部流程：
 
     1. WakingCheckStage        - 唤醒检查
-    2. WhitelistCheckStage     - 白名单检查
-    3. RateLimitStage          - 频率限制
-    4. NLUStage                - 自然语言理解
-    5. PluginDispatchStage     - 插件消息分发
-    6. IntentHandleStage       - 意图处理
-    7. MemoryInjectStage       - 记忆注入
-    8. LLMChatStage            - LLM 对话
-    9. ResultDecorateStage     - 结果装饰
-    10. RespondStage           - 发送回复
+    2. NLUStage                - 自然语言理解
+    3. PluginDispatchStage     - 插件消息分发
+    4. IntentHandleStage       - 意图处理
+    5. MemoryInjectStage       - 记忆注入
+    6. LLMChatStage            - LLM 对话
+    7. ResultDecorateStage     - 结果装饰
+    8. RespondStage            - 发送回复
     """
     from arh.core.pipeline.waking_check import WakingCheckStage
     from arh.core.pipeline.result_decorate import ResultDecorateStage
@@ -546,29 +707,23 @@ def create_full_pipeline(
         bot_user_id=bot_user_id,
     ))
 
-    # 2. WhitelistCheck
-    pipeline.add_stage(WhitelistCheckStage())
-
-    # 3. RateLimit
-    pipeline.add_stage(RateLimitStage())
-
-    # 4. NLU
+    # 2. NLU
     pipeline.add_stage(NLUStage())
 
-    # 5. PluginDispatch
+    # 3. PluginDispatch
     pipeline.add_stage(PluginDispatchStage())
 
-    # 6. IntentHandle
+    # 4. IntentHandle
     pipeline.add_stage(IntentHandleStage())
 
-    # 7. MemoryInject
+    # 5. MemoryInject
     from arh.core.pipeline.memory_inject import MemoryInjectStage
     pipeline.add_stage(MemoryInjectStage())
 
-    # 8. LLMChat
+    # 6. LLMChat
     pipeline.add_stage(LLMChatStage())
 
-    # 9. ResultDecorate
+    # 7. ResultDecorate
     reply_prefix = ""
     reply_with_mention = False
     reply_with_quote = False
@@ -591,7 +746,7 @@ def create_full_pipeline(
         segmented_reply_interval=segmented_reply_interval,
     ))
 
-    # 10. Respond
+    # 8. Respond
     pipeline.add_stage(RespondStage(adapters=adapters))
 
     return pipeline

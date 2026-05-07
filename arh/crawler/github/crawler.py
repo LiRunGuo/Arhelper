@@ -216,12 +216,13 @@ class GithubTrendingCrawler(BaseCrawler):
             try:
                 results = []
                 async with httpx.AsyncClient(
-                    timeout=30.0,
-                    headers={
-                        "User-Agent": "Mozilla/5.0 (compatible; ARH-Bot/0.1; AI Research Helper)",
-                        "Accept": "text/html,application/xhtml+xml",
-                    },
-                    follow_redirects=True,
+                    **self.get_httpx_client_kwargs(
+                        timeout=30.0,
+                        headers={
+                            "User-Agent": "Mozilla/5.0 (compatible; ARH-Bot/0.1; AI Research Helper)",
+                            "Accept": "text/html,application/xhtml+xml",
+                        },
+                    ),
                 ) as client:
                     # 按语言爬取
                     for lang in languages:

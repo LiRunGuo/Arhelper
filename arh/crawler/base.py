@@ -77,6 +77,32 @@ class BaseCrawler(ABC):
         self.incremental = config.get("incremental", True)
         self._last_crawl_time: Optional[float] = None
 
+    @staticmethod
+    def get_httpx_client_kwargs(**overrides) -> Dict[str, Any]:
+        """获取 httpx.AsyncClient 的通用 kwargs（含代理支持）
+
+        所有爬虫创建 httpx 客户端时都应使用此方法，
+        以确保统一代理配置。
+
+        Args:
+            **overrides: 覆盖默认值的参数
+
+        Returns:
+            传给 httpx.AsyncClient 的 kwargs 字典
+        """
+        import os
+        kwargs: Dict[str, Any] = {
+            "timeout": 60.0,
+            "follow_redirects": True,
+            "http1": True,
+            "http2": False,  # HTTP/2 通过代理时易断连，禁用
+        }
+        proxy_url = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or ""
+        if proxy_url:
+            kwargs["proxy"] = proxy_url
+        kwargs.update(overrides)
+        return kwargs
+
     @abstractmethod
     async def crawl(self) -> List[CrawlResult]:
         """执行爬取

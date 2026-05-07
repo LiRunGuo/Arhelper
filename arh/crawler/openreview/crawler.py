@@ -106,12 +106,13 @@ class OpenReviewCrawler(BaseCrawler):
             try:
                 results = []
                 async with httpx.AsyncClient(
-                    timeout=60.0,
-                    headers={
-                        "User-Agent": "Mozilla/5.0 (compatible; ARH-Bot/0.1; AI Research Helper)",
-                        "Accept": "application/json, text/html",
-                    },
-                    follow_redirects=True,
+                    **self.get_httpx_client_kwargs(
+                        timeout=60.0,
+                        headers={
+                            "User-Agent": "Mozilla/5.0 (compatible; ARH-Bot/0.1; AI Research Helper)",
+                            "Accept": "application/json, text/html",
+                        },
+                    ),
                 ) as client:
                     for venue_id in venues:
                         venue_results = await self._fetch_venue_papers(

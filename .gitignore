@@ -49,3 +49,31 @@ Thumbs.db
 # Node (如果有前端)
 node_modules/
 package-lock.json
+
+# CLI 历史
+.cli_history
+
+# 临时文件、缓存、测试用例数据
+tmp/
+cache/
+test_cases/
+test_cases_v2/
+
+# 同目录下的其他参考项目（非 ARH）
+AstrBot/
+hermes-agent/
+openclaw/
+nanobot/
+OpenHarness/
+claude-code-sourcemap-main/
+
+# 根目录临时/参考文档（非 ARH 项目文档）
+/ARH_AGENT_BENCHMARK.md
+/ARH_ARCHITECTURE.md
+/ARH_USAGE.md
+/Harness Engineering.md
+/hermes-agent cli列表.md
+/test_llm_api.py
+/test_modules.py
+/test_new_crawlers.py
+/config.yaml

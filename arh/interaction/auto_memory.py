@@ -15,6 +15,7 @@ AutoMemoryExtractor — 自动记忆提取
 """
 
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -105,16 +106,26 @@ class AutoMemoryExtractor:
         if not memories:
             return 0
 
-        from arh.interaction.memory import memory_manager
+        from arh.interaction.memory import MemoryEntry, MemoryType, memory_manager
 
         saved = 0
         for mem in memories:
             try:
-                memory_manager.persistent.save(
-                    user_id=user_id,
-                    category=mem.category,
+                user_memory = memory_manager.get_user_memory(user_id)
+                category_map = {
+                    "preference": MemoryType.FEEDBACK,
+                    "research": MemoryType.PROJECT,
+                    "project": MemoryType.PROJECT,
+                    "decision": MemoryType.FEEDBACK,
+                    "identity": MemoryType.USER,
+                }
+                entry = MemoryEntry(
+                    name=f"{mem.category}_{int(time.time())}",
+                    description=mem.content[:100],
+                    type=category_map.get(mem.category, MemoryType.USER),
                     content=mem.content,
                 )
+                user_memory.save(entry)
                 saved += 1
                 logger.debug(f"自动记忆保存: [{mem.category}] {mem.content}")
             except Exception as e:

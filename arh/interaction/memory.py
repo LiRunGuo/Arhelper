@@ -130,7 +130,14 @@ class PersistentMemory:
 
     MAX_INDEX_LINES = 200
 
-    def __init__(self, memory_dir: str = "data/memory"):
+    def __init__(self, memory_dir: str = ""):
+        # 默认用 ARH_HOME/data/memory；空值 → 动态解析
+        if not memory_dir:
+            try:
+                from arh.core.paths import get_memory_dir
+                memory_dir = str(get_memory_dir())
+            except Exception:
+                memory_dir = "data/memory"
         self.memory_dir = memory_dir
         self._entries: Dict[str, MemoryEntry] = {}
         self._index_content: str = ""
@@ -302,7 +309,14 @@ class MemoryManager:
     统一管理持久化记忆和会话记忆。
     """
 
-    def __init__(self, memory_dir: str = "data/memory"):
+    def __init__(self, memory_dir: str = ""):
+        # 默认用 ARH_HOME/data/memory
+        if not memory_dir:
+            try:
+                from arh.core.paths import get_memory_dir
+                memory_dir = str(get_memory_dir())
+            except Exception:
+                memory_dir = "data/memory"
         self.persistent = PersistentMemory(memory_dir)
         self._session_memories: Dict[str, SessionMemory] = {}
         self._user_memories: Dict[str, PersistentMemory] = {}

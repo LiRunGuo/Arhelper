@@ -52,9 +52,10 @@ class HuggingFaceCrawler(BaseCrawler):
             try:
                 results = []
                 async with httpx.AsyncClient(
-                    timeout=60.0,
-                    headers={"User-Agent": "ARH-Bot/0.1 (AI Research Helper)"},
-                    follow_redirects=True,
+                    **self.get_httpx_client_kwargs(
+                        timeout=60.0,
+                        headers={"User-Agent": "ARH-Bot/0.1 (AI Research Helper)"},
+                    ),
                 ) as client:
                     # 逐天获取近期每日精选论文
                     for day_offset in range(days_back):

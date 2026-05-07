@@ -94,6 +94,7 @@ class BaseAdapter(ABC):
     def __init__(self, config: Dict[str, Any]):
         self.config = config
         self.message_callback: Optional[AsyncCallback] = None
+        self.stream_callback: Optional[Callable] = None  # async (msg) → AsyncIterator[StreamEvent]
         self._running = False
         self._status = AdapterStatus.PENDING
 
@@ -119,8 +120,15 @@ class BaseAdapter(ABC):
         pass
 
     def register_message_callback(self, callback: AsyncCallback) -> None:
-        """注册消息回调函数"""
+        """注册消息回调函数（非流式）"""
         self.message_callback = callback
+
+    def register_stream_callback(self, callback: Callable) -> None:
+        """注册流式消息回调函数
+
+        callback 签名：async (UnifiedMessage) → AsyncIterator[StreamEvent]
+        """
+        self.stream_callback = callback
 
     @property
     def is_running(self) -> bool:

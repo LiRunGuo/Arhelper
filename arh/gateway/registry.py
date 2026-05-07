@@ -1,8 +1,10 @@
 """
-适配器注册与工厂
+通道注册表（原 AdapterRegistry，重命名为 ChannelRegistry 以对齐 OpenClaw 术语）
 
-参考 AstrBot 的 get_adapter 工厂函数和 OpenClaw 的通道管理器，
-实现适配器的注册、发现和动态加载。
+参考 OpenClaw 的 ChannelRegistry 设计，
+实现通道适配器的注册、发现和动态加载。
+
+保留 AdapterRegistry 别名以向后兼容。
 """
 
 from typing import Dict, Optional, Type
@@ -13,22 +15,22 @@ from arh.gateway.base import BaseAdapter
 logger = get_logger(__name__)
 
 
-class AdapterRegistry:
-    """适配器注册表
+class ChannelRegistry:
+    """通道注册表
 
-    管理所有已注册的适配器类，支持动态注册和获取。
+    管理所有已注册的通道适配器类，支持动态注册和获取。
     """
 
     def __init__(self):
         self._adapters: Dict[str, Type[BaseAdapter]] = {}
 
     def register(self, channel_name: str, adapter_cls: Type[BaseAdapter]) -> None:
-        """注册适配器"""
+        """注册通道适配器"""
         self._adapters[channel_name] = adapter_cls
-        logger.debug(f"注册适配器: {channel_name}")
+        logger.debug(f"注册通道: {channel_name}")
 
     def get(self, channel_name: str) -> Optional[Type[BaseAdapter]]:
-        """获取适配器类"""
+        """获取通道适配器类"""
         return self._adapters.get(channel_name)
 
     def list_channels(self) -> list:
@@ -36,7 +38,7 @@ class AdapterRegistry:
         return list(self._adapters.keys())
 
     def auto_discover(self) -> None:
-        """自动发现并注册内置适配器"""
+        """自动发现并注册内置通道适配器"""
         try:
             from arh.gateway.cli.adapter import CLIAdapter
             self.register("cli", CLIAdapter)
@@ -62,5 +64,9 @@ class AdapterRegistry:
             pass
 
 
-# 全局适配器注册表
-adapter_registry = AdapterRegistry()
+# 全局通道注册表
+channel_registry = ChannelRegistry()
+
+# 向后兼容别名
+AdapterRegistry = ChannelRegistry
+adapter_registry = channel_registry
