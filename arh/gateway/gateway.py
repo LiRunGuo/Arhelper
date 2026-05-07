@@ -65,6 +65,9 @@ class Gateway:
             group_whitelist=getattr(security_cfg, "group_whitelist", None) if security_cfg else None,
             blacklist=getattr(security_cfg, "blacklist", None) if security_cfg else None,
             rate_limit_per_min=getattr(security_cfg, "rate_limit", 30) if security_cfg else 30,
+            auth_mode=getattr(security_cfg, "auth_mode", "none") if security_cfg else "none",
+            auth_token=getattr(security_cfg, "token", "") if security_cfg else "",
+            auth_password=getattr(security_cfg, "password", "") if security_cfg else "",
         )
 
         # Router

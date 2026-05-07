@@ -775,3 +775,51 @@ async def cli_approval_callback(req):
     print("  → 已拒绝")
     return ApprovalDecision.DENY
 
+
+async def cli_skill_approval_callback(extracted_skill) -> bool:
+    """终端交互式 Skill 提取审批回调
+
+    在 CLI 中弹出确认提示，让用户决定是否保存自动提取的 Skill。
+
+    Args:
+        extracted_skill: ExtractedSkill 实例
+
+    Returns:
+        True=用户确认保存，False=拒绝
+    """
+    loop = asyncio.get_event_loop()
+
+    border = "─" * 60
+    print()
+    print(f"┌{border}")
+    print(f"│ [Skill 提取建议]")
+    print(f"│ 名称: {extracted_skill.name}")
+    desc = extracted_skill.description or "(无描述)"
+    if len(desc) > 100:
+        desc = desc[:100] + "..."
+    print(f"│ 描述: {desc}")
+    print(f"│ 这个任务看起来可以复用，是否保存为 Skill？")
+    print(f"└{border}")
+
+    hint = "[y] 保存   [n] 跳过："
+
+    try:
+        try:
+            from prompt_toolkit import PromptSession
+            session = PromptSession()
+            ans_raw = await session.prompt_async(hint)
+            ans = (ans_raw or "").strip().lower()
+        except ImportError:
+            ans = await loop.run_in_executor(
+                None, lambda: input(hint).strip().lower()
+            )
+    except (EOFError, KeyboardInterrupt):
+        print("(已跳过)")
+        return False
+
+    if ans in ("y", "yes"):
+        print(f"  → 已保存 skill '{extracted_skill.name}'")
+        return True
+    print("  → 已跳过")
+    return False
+

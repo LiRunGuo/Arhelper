@@ -2,7 +2,7 @@
 
 > 面向人工智能方向研究者的 CLI-first 科研辅助 Agent。
 
-ARH 把"读论文、查代码、跑实验、写总结"这些日常科研动作，做成一个带工具调用、上下文管理、审批守门、可持久化会话的 Agent 运行时，以命令行为主界面，按需接入 Telegram / 飞书 / 微信等通道。
+ARH 把"读论文、查代码、跑实验、写总结"这些日常科研动作，做成一个带工具调用、上下文管理、审批守门、可持久化会话的 Agent 运行时，以命令行为主界面，按需接入 Telegram 等通道（飞书 / 微信开发中）。
 
 状态：**`0.2.0-alpha`** — 接口和目录结构仍可能调整。
 
@@ -15,10 +15,10 @@ ARH 把"读论文、查代码、跑实验、写总结"这些日常科研动作�
 - **审批守门 + allow-rules**：危险命令走 `ApprovalGate`，支持 `y / a / n` 三选项，`a` 会把指纹写入记忆，同种命令下次自动通过（`arh/runtime/approval.py`）。
 - **自动上下文压缩**：按 token 预算触发，LLM 摘要旧对话、保留系统提示与最近 N 轮、且绝不拆散 `tool_call`/`tool_result` 配对（`arh/core/context_engine.py`）。
 - **Checkpoint & Resume**：会话可快照到磁盘，CLI 启动时用 `--resume <id>` 或 `ARH_RESUME_SESSION` 恢复（`arh/runtime/checkpoint.py`、`arh/runtime/session_store.py`）。
-- **Skill 体系**：内置 + learned 两级。`.md + YAML frontmatter` 就是一个 Skill；`SkillExtractor` 在成功任务后可把"工具序列 + 产物"自动压成可复用 Skill（`arh/skills/`、`arh/runtime/skill_extractor.py`）。
+- **Skill 体系**：内置 + learned 两级。`.md + YAML frontmatter` 就是一个 Skill；`SkillExtractor` 在成功任务后可把"工具序列 + 产物"自动压成可复用 Skill，需用户审批确认后才落盘（`arh/skills/`、`arh/runtime/skill_extractor.py`）。
 - **多 LLM Provider + Fallback**：OpenAI / Anthropic / Ollama，加 `FallbackProvider` 在故障时按 cooldown 切备用模型（`arh/llm/providers/`、`arh/llm/provider_registry.py`）。
-- **多通道 Gateway**：Hub-Spoke 架构，CLI / Telegram / Feishu / WeChat 共用同一 `AgentRuntime`，FastAPI 暴露 HTTP 接口（`arh/gateway/`）。
-- **记忆系统**：三层 —— 自动记忆（`auto_memory`）、记忆索引与召回（`memory_index` / `memory_recall`）、会话级反思（`session_reflector`）。
+- **多通道 Gateway**：Hub-Spoke 架构，CLI / Telegram 已可用，飞书 / 微信开发中；FastAPI 暴露 HTTP 接口（`arh/gateway/`）。
+- **记忆系统**：三层 —— 自动记忆（`auto_memory`，支持 regex 规则匹配 + LLM 语义提取）、记忆索引与召回（`memory_index` / `memory_recall`）、会话级反思（`session_reflector`）。
 
 ---
 
@@ -135,7 +135,7 @@ ARH_RESUME_SESSION=<session_id> arh chat
 
 - `llm`：provider / api_key / model / temperature / `fallback` / `security`（max_context_tokens、auto_compact_threshold）
 - `crawler`：启用平台 / 频率 / 关键词 / 增量
-- `gateway`：启用通道（`cli` / `telegram` / `feishu` / `wechat`）/ host/port / `security.auth_mode` / bind_mode
+- `gateway`：启用通道（`cli` / `telegram`；`feishu` / `wechat` 开发中）/ host/port / `security.auth_mode`（none/token/password）/ bind_mode
 - `memory`：记忆目录 / MEMORY.md 行数上限 / 是否自动提取
 - `database`：sqlite / mysql / postgresql（默认 sqlite + WAL）
 
@@ -151,7 +151,7 @@ arh/
 ├── core/                 # App 生命周期 / agent_loop / context_engine / logger / paths
 ├── runtime/              # AgentRuntime / approval / plan_mode / checkpoint / session_reflector / skill_extractor ...
 ├── tools/                # 所有 LLM 可调用工具 + registry
-├── gateway/              # Hub-Spoke 控制面（cli / telegram / feishu / wechat / api）
+├── gateway/              # Hub-Spoke 控制面（cli / telegram ✅ | feishu / wechat 开发中 / api）
 ├── llm/                  # providers / provider_registry / prompt_cache / openrouter_catalog
 ├── crawler/              # arxiv / huggingface / github / openreview
 ├── research/             # advisor / analyzer / recommender / tracker

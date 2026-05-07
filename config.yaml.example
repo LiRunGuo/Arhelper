@@ -22,6 +22,8 @@ llm:
   security:
     max_context_tokens: 128000
     auto_compact_threshold: 100000
+    compress_threshold_ratio: 0.8  # 上下文占比超此值时触发压缩
+    protect_last_n: 4              # 压缩时保留最近 N 轮对话
     max_output_tokens: 4096
 
 # 爬虫配置
@@ -30,9 +32,11 @@ crawler:
     - "arxiv"
     - "huggingface"
     - "github"
+    # - "openreview"
   arxiv_frequency: "daily"
   huggingface_frequency: "daily"
   github_frequency: "hourly"
+  openreview_frequency: "weekly"
   keywords:
     - "大语言模型"
     - "计算机视觉"

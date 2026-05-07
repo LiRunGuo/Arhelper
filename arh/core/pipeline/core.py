@@ -589,6 +589,14 @@ class LLMChatStage(BaseStage):
         # 自动记忆提取：从用户消息中提取偏好/研究方向等
         try:
             from arh.interaction.auto_memory import auto_memory_extractor
+            from arh.core.config import get_config
+            config = get_config()
+            # 读取配置决定是否提取及间隔
+            if not config.memory.auto_extract:
+                return True
+            auto_memory_extractor.check_interval = config.memory.extract_interval_turns
+            auto_memory_extractor.llm_interval = config.memory.extract_interval_turns
+
             session_id = event.message.unified_msg_origin
             user_id = event.message.user_id
             saved = auto_memory_extractor.process_turn(

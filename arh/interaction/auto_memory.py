@@ -3,15 +3,13 @@ AutoMemoryExtractor — 自动记忆提取
 
 每 N 轮对话自动提取值得记忆的信息，保存到 PersistentMemory。
 
-提取规则：
-1. 用户偏好：检测"我喜欢..."、"我偏好..."等表达
-2. 研究方向：检测"我研究..."、"我的领域是..."等表达
-3. 项目信息：检测"我在做..."、"我的项目..."等表达
-4. 重要决策：检测"我决定..."、"以后请..."等表达
+提取规则（两层）：
+1. Regex 快速匹配：检测"我喜欢..."、"我偏好..."等明确表达（实时，每条消息）
+2. LLM 语义提取：间隔 N 轮后，让 LLM 判断近期对话中哪些信息值得长期记住
 
 触发条件：
-- 每隔 N 轮对话检查一次（默认 5 轮）
-- 或当检测到明确的记忆触发词时立即提取
+- Regex：每条用户消息实时匹配
+- LLM：每隔 N 轮对话检查一次（默认 10 轮），且 provider 可用
 """
 
 import re
@@ -52,8 +50,9 @@ class AutoMemoryExtractor:
     从对话中自动提取值得记忆的信息。
     """
 
-    def __init__(self, check_interval: int = 5):
+    def __init__(self, check_interval: int = 5, llm_interval: int = 10):
         self.check_interval = check_interval
+        self.llm_interval = llm_interval  # LLM 语义提取的间隔（更稀疏）
         self._turn_counter: Dict[str, int] = {}  # session_id → turn count
 
     def should_check(self, session_id: str) -> bool:
@@ -144,16 +143,137 @@ class AutoMemoryExtractor:
         Returns:
             本轮保存的记忆数量
         """
-        # 先尝试提取（无论是否到间隔）
+        # 先尝试 regex 快速提取（无论是否到间隔）
         memories = self.extract_from_message(user_message)
 
-        if not memories:
-            # 没有明确触发，只在间隔时做更宽泛的提取
-            self.should_check(session_id)
-            return 0
+        if memories:
+            # 有明确触发，立即保存
+            return self.save_memories(user_id, memories)
 
-        # 有明确触发，立即保存
-        return self.save_memories(user_id, memories)
+        # 没有明确触发，只在间隔时做更宽泛的提取
+        self.should_check(session_id)
+        return 0
+
+    async def extract_with_llm(
+        self,
+        recent_messages: List[Dict[str, str]],
+        provider,
+    ) -> List[ExtractedMemory]:
+        """用 LLM 做语义级别的记忆提取
+
+        当 regex 规则无法覆盖时，让 LLM 判断近期对话中哪些信息值得长期记住。
+        例如：用户多次提到某个概念、隐式表达偏好、做出重要选择等。
+
+        Args:
+            recent_messages: 近期对话（[{role, content}]，最多 10 条）
+            provider: LLM provider
+
+        Returns:
+            提取到的记忆列表
+        """
+        if provider is None or not recent_messages:
+            return []
+
+        # 构造对话摘要（控制长度）
+        lines = []
+        for msg in recent_messages[-10:]:
+            role = msg.get("role", "user")
+            content = msg.get("content", "")[:300]
+            if role == "user" and content:
+                lines.append(f"用户: {content}")
+            elif role == "assistant" and content:
+                lines.append(f"助手: {content[:200]}")
+        if not lines:
+            return []
+
+        conversation_text = "\n".join(lines)
+
+        system_prompt = (
+            "你是一个记忆提取器。分析以下对话片段，提取出值得长期记住的信息。\n"
+            "只提取用户相关的信息（偏好、研究方向、项目、重要决策、身份等）。\n"
+            "如果没有值得记住的信息，返回空列表。\n\n"
+            "输出格式（每行一条，JSON 数组）：\n"
+            '[{"category": "preference|research|project|decision|identity", "content": "具体内容"}]\n\n'
+            "严格要求：\n"
+            "1. 只输出 JSON 数组，不要任何解释\n"
+            "2. 如果没有值得记住的，输出 []\n"
+            "3. 每条内容简洁（≤50字），不要复述对话\n"
+            "4. 不要提取助手说的话或常识性信息"
+        )
+
+        user_prompt = f"对话片段：\n{conversation_text}"
+
+        try:
+            import json as _json
+            response = await provider.chat(
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=0.1,
+            )
+            raw = (response.content or "").strip()
+            # 去掉 markdown 代码块
+            raw = re.sub(r"^```(?:json)?\s*\n?", "", raw)
+            raw = re.sub(r"\n?```\s*$", "", raw).strip()
+
+            items = _json.loads(raw)
+            if not isinstance(items, list):
+                return []
+
+            memories = []
+            for item in items[:5]:  # 最多 5 条
+                if not isinstance(item, dict):
+                    continue
+                cat = item.get("category", "preference")
+                content = item.get("content", "")
+                if content and len(content) >= 2:
+                    memories.append(ExtractedMemory(
+                        category=cat if cat in ("preference", "research", "project", "decision", "identity") else "preference",
+                        content=content,
+                        source_message="(LLM语义提取)",
+                        confidence=0.6,  # LLM 提取的置信度低于 regex
+                    ))
+            return memories
+        except Exception as e:
+            logger.debug(f"LLM 语义记忆提取失败: {e}")
+            return []
+
+    async def process_turn_with_llm(
+        self,
+        session_id: str,
+        user_id: str,
+        user_message: str,
+        recent_messages: Optional[List[Dict[str, str]]] = None,
+        provider=None,
+    ) -> int:
+        """处理一轮对话，先 regex 快速匹配，间隔到了再做 LLM 语义提取
+
+        Args:
+            session_id: 会话 ID
+            user_id: 用户 ID
+            user_message: 用户消息
+            recent_messages: 近期对话（用于 LLM 提取）
+            provider: LLM provider（用于语义提取，可选）
+
+        Returns:
+            本轮保存的记忆数量
+        """
+        # 1. Regex 快速匹配
+        saved = self.process_turn(session_id, user_id, user_message)
+        if saved > 0:
+            return saved
+
+        # 2. 间隔到了且 provider 可用 → LLM 语义提取
+        count = self._turn_counter.get(session_id, 0)
+        if (count % self.llm_interval == 0
+                and provider is not None
+                and recent_messages):
+            llm_memories = await self.extract_with_llm(recent_messages, provider)
+            if llm_memories:
+                return self.save_memories(user_id, llm_memories)
+
+        return 0
 
 
 # 全局单例

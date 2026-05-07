@@ -135,7 +135,7 @@ class SkillExtractor:
     """L3 技能提取器
 
     用法：
-        extractor = SkillExtractor()
+        extractor = SkillExtractor(approval_callback=my_approval_fn)
         skill = await extractor.try_extract(
             user_query="...",
             tool_summary=[...],  # 工具调用摘要
@@ -143,10 +143,12 @@ class SkillExtractor:
             provider=llm_provider,
         )
         if skill:
-            extractor.save(skill)
+            approved = await extractor.ask_approval(skill)
+            if approved:
+                extractor.save(skill)
     """
 
-    def __init__(self, skills_dir: str = ""):
+    def __init__(self, skills_dir: str = "", approval_callback=None):
         # 默认写 ~/.arh/skills/learned/；legacy 模式下写 arh/skills/learned/
         if not skills_dir:
             try:
@@ -160,6 +162,9 @@ class SkillExtractor:
                 skills_dir = "arh/skills/learned"
         self.skills_dir = Path(skills_dir)
         self.skills_dir.mkdir(parents=True, exist_ok=True)
+        # 审批回调：async fn(ExtractedSkill) -> bool
+        # True=用户确认保存，False=拒绝
+        self._approval_callback = approval_callback
 
     # ---- 触发条件判断 ----
 
@@ -273,6 +278,30 @@ class SkillExtractor:
             description=desc,
             raw_markdown=raw,
         )
+
+    # ---- 审批确认 ----
+
+    async def ask_approval(self, skill: ExtractedSkill) -> bool:
+        """弹出审批确认，让用户决定是否保存此 Skill
+
+        如果构造时未传 approval_callback，默认自动通过（保持向后兼容）。
+
+        Returns:
+            True=用户确认保存，False=拒绝
+        """
+        if self._approval_callback is None:
+            # 无审批回调 → 自动通过（非交互式场景）
+            return True
+
+        try:
+            result = self._approval_callback(skill)
+            # 支持同步和异步回调
+            if asyncio.iscoroutine(result):
+                return await result
+            return bool(result)
+        except Exception as e:
+            logger.debug(f"[SkillExtractor] 审批回调异常，默认拒绝: {e}")
+            return False
 
     # ---- 落盘 ----
 

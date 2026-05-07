@@ -251,6 +251,15 @@ class ARHApp:
         except Exception as e:
             logger.warning(f"审批回调注册失败: {e}")
 
+        # 11.7 注册 Skill 提取审批回调
+        try:
+            if "cli" in self.gateway.adapters:
+                from arh.gateway.cli.adapter import cli_skill_approval_callback
+                self.runtime.set_skill_approval_callback(cli_skill_approval_callback)
+                logger.info("已注册 CLI Skill 审批回调")
+        except Exception as e:
+            logger.debug(f"Skill 审批回调注册失败（将自动通过）: {e}")
+
         # 11.6 注册 Gateway 命令处理器（/resume / /tasks / /checkpoints）
         self._register_gateway_commands()
 

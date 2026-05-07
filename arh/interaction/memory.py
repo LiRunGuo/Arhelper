@@ -128,7 +128,18 @@ class PersistentMemory:
     - 支持记忆的新鲜度标注
     """
 
-    MAX_INDEX_LINES = 200
+    # 从配置读取，默认 200 行
+    _max_index_lines: int = 200
+
+    @property
+    def MAX_INDEX_LINES(self) -> int:
+        """MEMORY.md 索引最大行数（从配置读取）"""
+        try:
+            from arh.core.config import get_config
+            config = get_config()
+            return config.memory.max_index_lines
+        except Exception:
+            return self._max_index_lines
 
     def __init__(self, memory_dir: str = ""):
         # 默认用 ARH_HOME/data/memory；空值 → 动态解析

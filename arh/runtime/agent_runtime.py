@@ -74,6 +74,18 @@ class AgentRuntime:
         self._parent = parent_runtime
         self._memory_scope = memory_scope
         self._current_abort_scope = None  # Phase O: 暴露给外部 CLI 中断
+        # Skill 审批回调：async fn(ExtractedSkill) -> bool
+        # 由外部（如 CLI adapter）通过 set_skill_approval_callback 设置
+        self._skill_approval_callback = None
+
+    def set_skill_approval_callback(self, callback) -> None:
+        """设置 Skill 提取的审批回调
+
+        Args:
+            callback: async fn(ExtractedSkill) -> bool
+                      True=用户确认保存，False=拒绝
+        """
+        self._skill_approval_callback = callback
 
     @property
     def pipeline(self) -> Optional[Pipeline]:
@@ -776,8 +788,8 @@ class AgentRuntime:
         下次 app 启动时 SkillLoader 会自动加载。
         """
         try:
-            from arh.runtime.skill_extractor import get_extractor
-            ex = get_extractor()
+            from arh.runtime.skill_extractor import SkillExtractor
+            ex = SkillExtractor(approval_callback=self._skill_approval_callback)
             extracted = await ex.try_extract(
                 user_query=user_query,
                 tool_summary=tool_call_summary,
@@ -786,6 +798,11 @@ class AgentRuntime:
             )
             if extracted is None:
                 logger.debug("[SkillExtractor] 提取被 LLM 跳过")
+                return
+            # 审批确认：弹出审批让用户决定是否保存
+            approved = await ex.ask_approval(extracted)
+            if not approved:
+                logger.info(f"[SkillExtractor] 用户拒绝保存 skill '{extracted.name}'")
                 return
             path = ex.save(extracted)
             logger.info(

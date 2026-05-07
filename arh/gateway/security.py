@@ -32,6 +32,7 @@ class SecurityGuard:
     """安全守卫
 
     统一管理：
+    - 认证（none/token/password 模式）
     - 白名单（user_id、group_id）
     - 黑名单
     - 频率限制（滑动窗口）
@@ -43,6 +44,9 @@ class SecurityGuard:
         group_whitelist: Optional[List[str]] = None,
         blacklist: Optional[List[str]] = None,
         rate_limit_per_min: int = 30,
+        auth_mode: str = "none",
+        auth_token: str = "",
+        auth_password: str = "",
     ):
         # 空白名单 = 所有人允许（开发/个人场景）
         self._dm_whitelist: Set[str] = set(dm_whitelist or [])
@@ -51,6 +55,11 @@ class SecurityGuard:
         self._rate_limit = rate_limit_per_min
         self._window_seconds = 60
         self._request_times: Dict[str, List[float]] = {}
+
+        # 认证配置
+        self._auth_mode = auth_mode  # "none" / "token" / "password"
+        self._auth_token = auth_token
+        self._auth_password = auth_password
 
     def check(self, message: UnifiedMessage) -> SecurityDecision:
         """综合安全检查
@@ -61,6 +70,26 @@ class SecurityGuard:
         Returns:
             SecurityDecision
         """
+        # 0. 认证检查（token/password 模式）
+        if self._auth_mode == "token":
+            msg_token = getattr(message, "auth_token", "") or ""
+            if not msg_token or msg_token != self._auth_token:
+                logger.warning(f"Token 认证失败: {message.user_id}")
+                return SecurityDecision(
+                    allowed=False,
+                    reason="auth_token_invalid",
+                    reply_on_deny="认证失败：Token 无效。",
+                )
+        elif self._auth_mode == "password":
+            msg_password = getattr(message, "auth_password", "") or ""
+            if not msg_password or msg_password != self._auth_password:
+                logger.warning(f"密码认证失败: {message.user_id}")
+                return SecurityDecision(
+                    allowed=False,
+                    reason="auth_password_invalid",
+                    reply_on_deny="认证失败：密码错误。",
+                )
+
         # 1. 黑名单
         if message.user_id in self._blacklist:
             logger.warning(f"黑名单拒绝: {message.user_id}")

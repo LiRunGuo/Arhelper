@@ -141,7 +141,9 @@ class LLMFallbackConfig(BaseModel):
 class LLMSecurityConfig(BaseModel):
     """LLM 安全配置"""
     max_context_tokens: int = Field(default=128000, description="最大上下文 token 数")
-    auto_compact_threshold: int = Field(default=100000, description="自动压缩阈值")
+    auto_compact_threshold: int = Field(default=100000, description="自动压缩阈值（token 数）")
+    compress_threshold_ratio: float = Field(default=0.8, description="上下文占比超此值时触发压缩")
+    protect_last_n: int = Field(default=4, description="压缩时保留最近 N 轮对话")
     max_output_tokens: int = Field(default=4096, description="最大输出 token 数")
 
 
