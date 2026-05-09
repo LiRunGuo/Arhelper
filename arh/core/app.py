@@ -1558,98 +1558,94 @@ class ARHApp:
 
         router.register_command("/config", cmd_config)
 
-        # /model <name> — 切换模型（hermes 风格）
+        # /model <name> — 切换模型（hermes 风格，基于 switch_model 管道）
         # 支持：
-        #   /model                     — 显示当前模型 + 用法
-        #   /model list [provider]     — 列出（常用）候选模型，可按 provider 过滤
-        #   /model search <keyword>    — 从 OpenRouter 目录里模糊搜
-        #   /model <id>                — 切换到指定模型，显示 ctx/cost/caps
-        #   /model <id> --global       — 切换并持久化到 config.yaml
-        #   /model <id> --provider <p> — 同时切 provider
-        #   /model refresh             — 强制刷新 OpenRouter 目录缓存
+        #   /model                          — 显示当前模型 + 用法
+        #   /model list [provider]          — 列出可用 provider/模型
+        #   /model search <keyword>         — 模糊搜索模型
+        #   /model <id>                     — 切换到指定模型
+        #   /model <alias>                  — 别名切换（如 sonnet/gpt4o/deepseek-r1）
+        #   /model <id> --global            — 切换并持久化到 config.yaml
+        #   /model <id> --provider <p>      — 同时切 provider
+        #   /model <id> --base-url <url>    — 指定 base_url
+        #   /model <id> --api-key <key>     — 指定 api_key
+        #   /model refresh                  — 强制刷新目录缓存
         async def cmd_model(message, session, args):
-            from arh.llm.runtime_override import get_runtime_override
+            from arh.llm.model_switch import (
+                switch_model, parse_model_flags,
+                list_models, search_models_cmd,
+            )
             from arh.core.config import get_config
-            ov = get_runtime_override()
-            cfg = get_config()
 
             raw = (args or "").strip()
 
             # 空参数 → 显示当前 + 用法
             if not raw:
+                try:
+                    cfg = get_config()
+                    current = f"{cfg.llm.provider}/{cfg.llm.model}"
+                except Exception:
+                    current = "unknown"
+
+                # 显示 active provider（如果通过 swap_provider 切换过）
+                if runtime and runtime.active_provider_id:
+                    current = f"{runtime.active_provider_id}/{runtime.active_model_id or cfg.llm.model}"
+
                 return (
-                    f"**当前模型**：`{cfg.llm.provider}/{cfg.llm.model}`\n\n"
+                    f"**当前模型**：`{current}`\n\n"
                     "**用法**：\n"
-                    "  `/model <id>`                   — 切换（本次会话）\n"
-                    "  `/model <id> --global`          — 切换并写回 config.yaml\n"
+                    "  `/model <alias>`               — 别名切换（如 sonnet, gpt4o）\n"
+                    "  `/model <id>`                  — 切换到指定模型\n"
+                    "  `/model <id> --global`         — 切换并写回 config.yaml\n"
                     "  `/model <id> --provider <prov>` — 指定 provider\n"
-                    "  `/model list [provider]`        — 列出常用候选\n"
-                    "  `/model search <keyword>`       — 模糊搜 OpenRouter 目录\n"
+                    "  `/model <id> --base-url <url>`  — 指定 base_url\n"
+                    "  `/model <id> --api-key <key>`   — 指定 api_key\n"
+                    "  `/model list [provider]`        — 列出可用 provider/模型\n"
+                    "  `/model search <keyword>`       — 模糊搜索模型\n"
                     "  `/model refresh`                — 强制刷新目录缓存\n\n"
-                    "**示例**：\n"
-                    "  `/model moonshotai/kimi-k2.6`\n"
-                    "  `/model search kimi`\n"
-                    "  `/model list moonshotai`"
+                    "**别名示例**：\n"
+                    "  `/model sonnet`       → anthropic/claude-sonnet-4\n"
+                    "  `/model gpt4o`       → openai/gpt-4o\n"
+                    "  `/model deepseek-r1` → deepseek/deepseek-reasoner\n"
+                    "  `/model o3`          → openai/o3\n\n"
+                    "**完整 ID 示例**：\n"
+                    "  `/model openrouter/deepseek-r1` — 聚合器/模型格式\n"
+                    "  `/model qwen-max --provider qwen`"
                 )
 
-            # --- 解析 --global / --provider <p> flag ---
-            import shlex as _shlex
-            tokens = _shlex.split(raw)
-            persist_global = False
-            explicit_provider = ""
-            cleaned: list[str] = []
-            i = 0
-            while i < len(tokens):
-                t = tokens[i]
-                if t == "--global":
-                    persist_global = True
-                elif t == "--provider" and i + 1 < len(tokens):
-                    explicit_provider = tokens[i + 1]
-                    i += 1
-                else:
-                    cleaned.append(t)
-                i += 1
-            subcmd = cleaned[0] if cleaned else ""
+            # --- 解析 flags ---
+            model_input, explicit_provider, explicit_base_url, explicit_api_key, is_global = \
+                parse_model_flags(raw)
+            subcmd = model_input.split()[0] if model_input else ""
 
-            # --- list / search / refresh 子命令 ---
+            # --- 子命令 ---
             if subcmd == "refresh":
-                from arh.llm.openrouter_catalog import get_openrouter_models
-                models = get_openrouter_models(force_refresh=True)
-                return f"✓ 已刷新 OpenRouter 目录（{len(models)} 个模型）"
+                # 刷新 models.dev + OpenRouter 缓存
+                count = 0
+                try:
+                    from arh.llm.models_catalog import get_models_dev
+                    data = get_models_dev(force_refresh=True)
+                    count = sum(len(v) for v in data.values())
+                except Exception:
+                    pass
+                try:
+                    from arh.llm.openrouter_catalog import get_openrouter_models
+                    or_models = get_openrouter_models(force_refresh=True)
+                    if not count:
+                        count = len(or_models)
+                except Exception:
+                    pass
+                return f"已刷新模型目录（{count} 个模型）"
 
             if subcmd in ("list", "ls"):
-                from arh.llm.openrouter_catalog import search_models
-                prov = cleaned[1] if len(cleaned) >= 2 else ""
-                picks = search_models("", provider=prov, only_tools=True, limit=20)
-                if not picks:
-                    return f"✗ 未找到（provider={prov or 'any'}）。试 `/model refresh` 或 `/model search <key>`"
-                lines = [f"**候选模型**（provider={prov or 'any'}, 支持 tools）："]
-                for m in picks:
-                    ctx_str = f"{m.context_length // 1000}K" if m.context_length else "?"
-                    lines.append(
-                        f"  `{m.id}` · ctx={ctx_str} · {m.format_cost()}"
-                    )
-                lines.append("")
-                lines.append("用 `/model <id>` 切换；用 `/model search <key>` 模糊搜。")
-                return "\n".join(lines)
+                prov = model_input.split()[1] if len(model_input.split()) >= 2 else ""
+                return list_models(provider=prov)
 
             if subcmd == "search":
-                from arh.llm.openrouter_catalog import search_models
-                key = " ".join(cleaned[1:]) if len(cleaned) >= 2 else ""
+                key = " ".join(model_input.split()[1:]) if len(model_input.split()) >= 2 else ""
                 if not key:
                     return "用法：`/model search <keyword>` 例：`/model search kimi`"
-                picks = search_models(key, limit=15)
-                if not picks:
-                    return f"✗ 没匹配 `{key}` 的模型"
-                lines = [f"**搜索 `{key}` 结果**："]
-                for m in picks:
-                    ctx_str = f"{m.context_length // 1000}K" if m.context_length else "?"
-                    tools = "🛠" if m.supports_tools else "-"
-                    vis = "👁" if m.supports_vision else "-"
-                    lines.append(
-                        f"  {tools}{vis} `{m.id}` · ctx={ctx_str} · {m.format_cost()}"
-                    )
-                return "\n".join(lines)
+                return search_models_cmd(key)
 
             if subcmd == "show":
                 from arh.llm.provider_registry import provider_registry
@@ -1658,93 +1654,68 @@ class ARHApp:
                     lines.append(f"  {p.to_summary()}")
                 return "\n".join(lines)
 
-            # --- 切换模型 ---
-            target = subcmd
-            # 解析 provider/model 形式
-            if "/" in target and not target.startswith("/"):
-                prov, model_id = target.split("/", 1)
-                # OpenRouter 目录里 id 就是 "provider/model"，保留整体做 find
-                new_model_id = target  # 给 runtime_override 的 model
-                new_provider = explicit_provider or "openai"  # openrouter 走 openai_provider
-                # 但：如果用户显式 --provider 就尊重用户选择
-            else:
-                new_model_id = target
-                new_provider = explicit_provider or cfg.llm.provider
-
-            # 从目录里找元信息（如果能找到就显示富信息）
-            from arh.llm.openrouter_catalog import find_model, search_models
-            _log = get_logger("arh.model_switch")
-            info = find_model(new_model_id)
-            if info is not None and info.id != new_model_id:
-                # find_model 通过 short_name/子串匹配到完整 id → 用它的完整 id
-                _log.info(
-                    f"[ModelSwitch] 短名解析 `{new_model_id}` → `{info.id}`"
-                )
-                new_model_id = info.id
-            elif info is None and "/" not in new_model_id:
-                # 完全找不到 + 不是完整 id → 尝试模糊搜
-                picks = search_models(new_model_id, limit=3)
-                if len(picks) == 1:
-                    info = picks[0]
-                    _log.info(
-                        f"[ModelSwitch] 模糊匹配 `{new_model_id}` → `{info.id}`"
-                    )
-                    new_model_id = info.id
-                elif len(picks) > 1:
-                    lines = [f"✗ `{target}` 命中多个，请更精确："]
-                    for m in picks[:8]:
-                        lines.append(f"  `{m.id}`")
-                    return "\n".join(lines)
-                else:
-                    return (
-                        f"✗ 未找到模型 `{target}`；"
-                        f"用 `/model search {target[:20]}` 看候选，"
-                        f"或 `/model refresh` 刷新目录"
-                    )
-
-            # 写入 runtime_override（本进程立刻生效）
-            ov.set("model", new_model_id)
-            if explicit_provider:
-                ov.set("provider", explicit_provider)
-            try:
-                ov.save()
-            except Exception as e:
-                _log.warning(f"[ModelSwitch] runtime_override 保存失败: {e}")
-
-            # 全局持久化（--global）
-            persisted_msg = "(session only — 加 `--global` 持久化)"
-            if persist_global:
-                try:
-                    _persist_config_value("llm.model", new_model_id)
-                    if explicit_provider:
-                        _persist_config_value("llm.provider", explicit_provider)
-                    persisted_msg = "✓ 已写入 config.yaml（--global）"
-                except Exception as e:
-                    persisted_msg = f"⚠ 持久化失败（仅本次会话生效）：{e}"
-
-            # 构造富输出
-            target_display = (
-                f"{explicit_provider or new_provider}/{new_model_id}"
-                if "/" not in new_model_id else new_model_id
+            # --- 切换模型（调用 switch_model 管道）---
+            result = await switch_model(
+                target=model_input,
+                provider=explicit_provider,
+                base_url=explicit_base_url,
+                api_key=explicit_api_key,
+                persist=is_global,
+                runtime=runtime,
             )
-            lines = [f"✓ **已切换模型**：`{target_display}`"]
-            if info is not None:
-                ctx_str = (
-                    f"{info.context_length:,} tokens"
-                    if info.context_length else "unknown"
-                )
-                max_out_str = (
-                    f"{info.max_output:,} tokens" if info.max_output else "-"
-                )
-                lines.append(f"  Context: {ctx_str}")
-                lines.append(f"  Max output: {max_out_str}")
-                lines.append(f"  Cost: {info.format_cost()}")
-                lines.append(f"  Capabilities: {info.format_capabilities()}")
-                if not info.supports_tools:
+
+            if not result.success:
+                return f"切换失败：{result.error}"
+
+            # 构建用户友好的输出
+            lines = [f"已切换模型：`{result.provider_id}/{result.model_id}`"]
+
+            # 从目录补充信息
+            model_info = None
+            try:
+                from arh.llm.models_catalog import find_model, get_model_info
+                model_info = get_model_info(result.provider_id, result.model_id)
+                if model_info is None:
+                    model_info = find_model(result.model_id)
+            except Exception:
+                pass
+            if model_info is None:
+                try:
+                    from arh.llm.openrouter_catalog import find_model as or_find
+                    model_info = or_find(result.model_id)
+                except Exception:
+                    pass
+
+            if model_info is not None:
+                ctx = getattr(model_info, 'context_length', 0) or 0
+                if ctx:
+                    lines.append(f"  Context: {ctx:,} tokens")
+                max_out = getattr(model_info, 'max_output', 0) or 0
+                if max_out:
+                    lines.append(f"  Max output: {max_out:,} tokens")
+                cost = model_info.format_cost()
+                if cost and cost not in ("free", "unknown", ""):
+                    lines.append(f"  Cost: {cost}")
+                caps = model_info.format_capabilities()
+                if caps and caps != "-":
+                    lines.append(f"  Capabilities: {caps}")
+                if hasattr(model_info, 'supports_tools') and not model_info.supports_tools:
                     lines.append(
-                        "  ⚠ 此模型不支持 tool-calling — Agent 功能可能不可用"
+                        "  WARNING: 此模型不支持 tool-calling，Agent 功能可能不可用"
                     )
-            lines.append(f"  {persisted_msg}")
+
+            if result.resolved_via_alias:
+                lines.append(f"  别名解析: {result.resolved_via_alias} -> {result.provider_id}/{result.model_id}")
+            if result.provider_changed:
+                lines.append(f"  Provider 已切换")
+            if result.transport == "anthropic_messages":
+                lines.append(f"  Transport: anthropic_messages")
+
+            persist_msg = "(session only -- 加 --global 持久化)"
+            if is_global:
+                persist_msg = "已写入 config.yaml (--global)"
+            lines.append(f"  {persist_msg}")
+
             return "\n".join(lines)
 
         router.register_command("/model", cmd_model)

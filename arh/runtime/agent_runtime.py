@@ -77,6 +77,51 @@ class AgentRuntime:
         # Skill 审批回调：async fn(ExtractedSkill) -> bool
         # 由外部（如 CLI adapter）通过 set_skill_approval_callback 设置
         self._skill_approval_callback = None
+        # 当前活跃的 provider 实例 + 元信息（由 switch_model 更新）
+        self._active_provider = None       # BaseLLMProvider 实例
+        self._active_provider_id = ""      # provider id（如 "anthropic"）
+        self._active_model_id = ""         # model id（如 "claude-sonnet-4-20250514"）
+
+    def swap_provider(
+        self,
+        new_provider: Any,
+        provider_id: str = "",
+        model_id: str = "",
+    ) -> None:
+        """替换当前活跃的 provider 实例（模型切换后调用）
+
+        让下一次 dispatch/dispatch_stream 使用新的 provider，
+        而不需要重建整个 Pipeline 或重启 AgentRuntime。
+
+        Args:
+            new_provider: BaseLLMProvider 子类实例
+            provider_id: provider id（如 "anthropic"）
+            model_id: model id（如 "claude-sonnet-4-20250514"）
+        """
+        self._active_provider = new_provider
+        if provider_id:
+            self._active_provider_id = provider_id
+        if model_id:
+            self._active_model_id = model_id
+        logger.info(
+            f"[Runtime {self.runtime_id}] swap_provider: "
+            f"{provider_id}/{model_id}"
+        )
+
+    @property
+    def active_provider(self) -> Any:
+        """当前活跃的 provider 实例"""
+        return self._active_provider
+
+    @property
+    def active_provider_id(self) -> str:
+        """当前活跃的 provider id"""
+        return self._active_provider_id
+
+    @property
+    def active_model_id(self) -> str:
+        """当前活跃的 model id"""
+        return self._active_model_id
 
     def set_skill_approval_callback(self, callback) -> None:
         """设置 Skill 提取的审批回调
@@ -326,65 +371,71 @@ class AgentRuntime:
             from arh.core.agent_loop import AgentLoop
 
             config = get_config()
-            provider_cls = llm_registry.get(config.llm.provider)
-            if provider_cls is None:
-                yield ErrorEvent(message=f"LLM provider {config.llm.provider} 未注册", stage="dispatch_stream")
-                return
 
-            # P1.5: 智能 Provider 选择
-            # - 主 provider 明确 auth_failed → 降级（key 错了不重试）
-            # - unreachable 可能是瞬时网络故障，让 LLM 调用自己去尝试 + 重试
-            # - 无健康替代时不盲目降级（避免切到没装模型的 ollama）
-            active_provider_name = config.llm.provider
-            try:
-                from arh.llm.provider_registry import provider_registry
-                primary_info = provider_registry.get(config.llm.provider)
-                should_downgrade = (
-                    primary_info is not None
-                    and primary_info.health_status == "auth_failed"
-                )
-                if should_downgrade:
-                    healthy = provider_registry.list_healthy()
-                    if healthy:
-                        alt = healthy[0]
-                        alt_cls = llm_registry.get(alt.name)
-                        if alt_cls is not None:
-                            logger.warning(
-                                f"[Provider] 主 provider {config.llm.provider} "
-                                f"状态为 {primary_info.health_status}，自动切换到 {alt.name}"
-                            )
-                            provider_cls = alt_cls
-                            active_provider_name = alt.name
-                            # 用替代 provider 的配置
-                            alt_cfg = config.llm.model_dump()
-                            alt_cfg["provider"] = alt.name
-                            if alt.default_base_url:
-                                alt_cfg["base_url"] = alt.default_base_url
-                            if alt.default_model:
-                                alt_cfg["model"] = alt.default_model
-                            import os
-                            if alt.env_key:
-                                alt_cfg["api_key"] = os.environ.get(alt.env_key, "") or "any"
-                            provider = provider_cls(alt_cfg)
+            # 优先使用 swap_provider() 注入的 provider（模型切换后生效）
+            if self._active_provider is not None:
+                provider = self._active_provider
+                active_provider_name = self._active_provider_id or config.llm.provider
+            else:
+                provider_cls = llm_registry.get(config.llm.provider)
+                if provider_cls is None:
+                    yield ErrorEvent(message=f"LLM provider {config.llm.provider} 未注册", stage="dispatch_stream")
+                    return
+
+                # P1.5: 智能 Provider 选择
+                # - 主 provider 明确 auth_failed → 降级（key 错了不重试）
+                # - unreachable 可能是瞬时网络故障，让 LLM 调用自己去尝试 + 重试
+                # - 无健康替代时不盲目降级（避免切到没装模型的 ollama）
+                active_provider_name = config.llm.provider
+                try:
+                    from arh.llm.provider_registry import provider_registry
+                    primary_info = provider_registry.get(config.llm.provider)
+                    should_downgrade = (
+                        primary_info is not None
+                        and primary_info.health_status == "auth_failed"
+                    )
+                    if should_downgrade:
+                        healthy = provider_registry.list_healthy()
+                        if healthy:
+                            alt = healthy[0]
+                            alt_cls = llm_registry.get(alt.name)
+                            if alt_cls is not None:
+                                logger.warning(
+                                    f"[Provider] 主 provider {config.llm.provider} "
+                                    f"状态为 {primary_info.health_status}，自动切换到 {alt.name}"
+                                )
+                                provider_cls = alt_cls
+                                active_provider_name = alt.name
+                                # 用替代 provider 的配置
+                                alt_cfg = config.llm.model_dump()
+                                alt_cfg["provider"] = alt.name
+                                if alt.default_base_url:
+                                    alt_cfg["base_url"] = alt.default_base_url
+                                if alt.default_model:
+                                    alt_cfg["model"] = alt.default_model
+                                import os
+                                if alt.env_key:
+                                    alt_cfg["api_key"] = os.environ.get(alt.env_key, "") or "any"
+                                provider = provider_cls(alt_cfg)
+                            else:
+                                provider = provider_cls(config.llm.model_dump())
                         else:
+                            logger.warning(
+                                f"[Provider] 主 provider 认证失败但无健康替代，"
+                                f"仍用 {config.llm.provider}（会报 auth 错）"
+                            )
                             provider = provider_cls(config.llm.model_dump())
                     else:
-                        logger.warning(
-                            f"[Provider] 主 provider 认证失败但无健康替代，"
-                            f"仍用 {config.llm.provider}（会报 auth 错）"
-                        )
+                        # 不降级（healthy/unknown/unreachable 都直接用主 provider）
+                        if primary_info and primary_info.health_status == "unreachable":
+                            logger.info(
+                                f"[Provider] 主 provider {config.llm.provider} 探测为 unreachable，"
+                                f"但仍尝试调用（可能是探测瞬时故障或探测端点差异）"
+                            )
                         provider = provider_cls(config.llm.model_dump())
-                else:
-                    # 不降级（healthy/unknown/unreachable 都直接用主 provider）
-                    if primary_info and primary_info.health_status == "unreachable":
-                        logger.info(
-                            f"[Provider] 主 provider {config.llm.provider} 探测为 unreachable，"
-                            f"但仍尝试调用（可能是探测瞬时故障或探测端点差异）"
-                        )
+                except Exception as e:
+                    logger.debug(f"Provider 健康检查失败（忽略）: {e}")
                     provider = provider_cls(config.llm.model_dump())
-            except Exception as e:
-                logger.debug(f"Provider 健康检查失败（忽略）: {e}")
-                provider = provider_cls(config.llm.model_dump())
 
             # 工具
             if not tool_registry.list_tools():

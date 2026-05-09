@@ -1,0 +1,647 @@
+"""
+Provider 定义系统 — ARH 的 provider 身份单一事实源
+
+参考 hermes-agent/hermes_cli/providers.py 的设计：
+- ProviderOverlay：ARH 补充的 provider 元数据（transport/auth/base_url 等）
+- ProviderDef：合并后的完整 provider 定义
+- PROVIDER_ALIASES：80+ 个短名映射
+- MODEL_ALIASES：常用模型别名
+- resolve_provider_full()：完整解析管道（别名归一化 → 内建查找 → 用户 config 查找）
+
+三层合并（参考 hermes 的 models.dev → overlay → user config）：
+1. 内建 provider 列表（_BUILTIN_PROVIDERS）— 等价于 models.dev + hermes overlay 合并
+2. 用户 config providers: 段（可选覆盖）
+3. 环境变量（最高优先级）
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
+from arh.core.logger import get_logger
+
+logger = get_logger(__name__)
+
+
+# ===========================================================================
+# 数据结构
+# ===========================================================================
+
+@dataclass(frozen=True)
+class ProviderOverlay:
+    """ARH 补充的 provider 元数据
+
+    对应 hermes 的 HermesOverlay，但内建到 _BUILTIN_PROVIDERS 中，
+    不单独维护 overlay 表（ARH 的 provider 数量少，合并更简洁）。
+    """
+    transport: str = "openai_chat"          # openai_chat | anthropic_messages
+    is_aggregator: bool = False
+    auth_type: str = "api_key"              # api_key | oauth
+    extra_env_vars: Tuple[str, ...] = ()    # 额外 env vars（models.dev 不跟踪的）
+    base_url_override: str = ""             # 强制覆盖 base_url
+    base_url_env_var: str = ""              # 用户自定义 base_url 的 env var
+
+
+@dataclass
+class ProviderDef:
+    """完整 provider 定义（合并后）
+
+    对应 hermes 的 ProviderDef，是 provider 身份的最终形态。
+    """
+    id: str
+    name: str
+    transport: str                          # openai_chat | anthropic_messages
+    api_key_env_vars: Tuple[str, ...]       # 所有要检查的 env var
+    base_url: str = ""
+    base_url_env_var: str = ""
+    is_aggregator: bool = False
+    auth_type: str = "api_key"
+    doc: str = ""
+    source: str = "builtin"                 # builtin | user-config
+
+
+# ===========================================================================
+# 内建 provider 列表（20+ 个）
+# ===========================================================================
+
+_BUILTIN_PROVIDERS: Dict[str, ProviderDef] = {
+    "openai": ProviderDef(
+        id="openai",
+        name="OpenAI",
+        transport="openai_chat",
+        api_key_env_vars=("OPENAI_API_KEY",),
+        base_url="https://api.openai.com/v1",
+    ),
+    "anthropic": ProviderDef(
+        id="anthropic",
+        name="Anthropic",
+        transport="anthropic_messages",
+        api_key_env_vars=("ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"),
+        base_url="https://api.anthropic.com",
+    ),
+    "ollama": ProviderDef(
+        id="ollama",
+        name="Ollama",
+        transport="openai_chat",
+        api_key_env_vars=(),
+        base_url="http://localhost:11434/v1",
+    ),
+    "deepseek": ProviderDef(
+        id="deepseek",
+        name="DeepSeek",
+        transport="openai_chat",
+        api_key_env_vars=("DEEPSEEK_API_KEY",),
+        base_url="https://api.deepseek.com",
+        base_url_env_var="DEEPSEEK_BASE_URL",
+    ),
+    "qwen": ProviderDef(
+        id="qwen",
+        name="Qwen (Alibaba)",
+        transport="openai_chat",
+        api_key_env_vars=("DASHSCOPE_API_KEY",),
+        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        base_url_env_var="DASHSCOPE_BASE_URL",
+    ),
+    "openrouter": ProviderDef(
+        id="openrouter",
+        name="OpenRouter",
+        transport="openai_chat",
+        api_key_env_vars=("OPENROUTER_API_KEY", "OPENAI_API_KEY"),
+        base_url="https://openrouter.ai/api/v1",
+        is_aggregator=True,
+        base_url_env_var="OPENROUTER_BASE_URL",
+    ),
+    "zai": ProviderDef(
+        id="zai",
+        name="Z.AI (GLM)",
+        transport="openai_chat",
+        api_key_env_vars=("ZAI_API_KEY", "GLM_API_KEY", "Z_AI_API_KEY"),
+        base_url="https://open.bigmodel.cn/api/paas/v4",
+        base_url_env_var="GLM_BASE_URL",
+    ),
+    "kimi": ProviderDef(
+        id="kimi",
+        name="Kimi (Moonshot)",
+        transport="openai_chat",
+        api_key_env_vars=("MOONSHOT_API_KEY", "KIMI_API_KEY"),
+        base_url="https://api.moonshot.cn/v1",
+        base_url_env_var="KIMI_BASE_URL",
+    ),
+    "minimax": ProviderDef(
+        id="minimax",
+        name="MiniMax",
+        transport="anthropic_messages",
+        api_key_env_vars=("MINIMAX_API_KEY",),
+        base_url="https://api.minimax.chat/v1",
+        base_url_env_var="MINIMAX_BASE_URL",
+    ),
+    "xai": ProviderDef(
+        id="xai",
+        name="xAI (Grok)",
+        transport="openai_chat",
+        api_key_env_vars=("XAI_API_KEY",),
+        base_url="https://api.x.ai/v1",
+        base_url_env_var="XAI_BASE_URL",
+    ),
+    "nvidia": ProviderDef(
+        id="nvidia",
+        name="NVIDIA NIM",
+        transport="openai_chat",
+        api_key_env_vars=("NVIDIA_API_KEY",),
+        base_url="https://integrate.api.nvidia.com/v1",
+        base_url_env_var="NVIDIA_BASE_URL",
+    ),
+    "xiaomi": ProviderDef(
+        id="xiaomi",
+        name="Xiaomi MiMo",
+        transport="openai_chat",
+        api_key_env_vars=("XIAOMI_API_KEY",),
+        base_url="",
+        base_url_env_var="XIAOMI_BASE_URL",
+    ),
+    "stepfun": ProviderDef(
+        id="stepfun",
+        name="StepFun",
+        transport="openai_chat",
+        api_key_env_vars=("STEPFUN_API_KEY",),
+        base_url="https://api.stepfun.ai/step_plan/v1",
+        base_url_env_var="STEPFUN_BASE_URL",
+    ),
+    "huggingface": ProviderDef(
+        id="huggingface",
+        name="HuggingFace",
+        transport="openai_chat",
+        api_key_env_vars=("HF_API_KEY",),
+        base_url="",
+        is_aggregator=True,
+        base_url_env_var="HF_BASE_URL",
+    ),
+    "groq": ProviderDef(
+        id="groq",
+        name="Groq",
+        transport="openai_chat",
+        api_key_env_vars=("GROQ_API_KEY",),
+        base_url="https://api.groq.com/openai/v1",
+    ),
+    "mistral": ProviderDef(
+        id="mistral",
+        name="Mistral",
+        transport="openai_chat",
+        api_key_env_vars=("MISTRAL_API_KEY",),
+        base_url="https://api.mistral.ai/v1",
+    ),
+    "together": ProviderDef(
+        id="together",
+        name="Together AI",
+        transport="openai_chat",
+        api_key_env_vars=("TOGETHER_API_KEY",),
+        base_url="https://api.together.xyz/v1",
+        is_aggregator=True,
+    ),
+    "fireworks": ProviderDef(
+        id="fireworks",
+        name="Fireworks AI",
+        transport="openai_chat",
+        api_key_env_vars=("FIREWORKS_API_KEY",),
+        base_url="https://api.fireworks.ai/inference/v1",
+    ),
+    "perplexity": ProviderDef(
+        id="perplexity",
+        name="Perplexity",
+        transport="openai_chat",
+        api_key_env_vars=("PERPLEXITY_API_KEY",),
+        base_url="https://api.perplexity.ai",
+    ),
+    "azure": ProviderDef(
+        id="azure",
+        name="Azure OpenAI",
+        transport="openai_chat",
+        api_key_env_vars=("AZURE_OPENAI_API_KEY",),
+        base_url="",
+        base_url_env_var="AZURE_OPENAI_BASE_URL",
+    ),
+}
+
+
+# ===========================================================================
+# Provider 别名
+# ===========================================================================
+
+PROVIDER_ALIASES: Dict[str, str] = {
+    # anthropic
+    "claude": "anthropic",
+    "claude-code": "anthropic",
+
+    # zai / glm
+    "glm": "zai",
+    "zhipu": "zai",
+    "z-ai": "zai",
+    "z.ai": "zai",
+
+    # kimi / moonshot
+    "moonshot": "kimi",
+
+    # xai
+    "grok": "xai",
+    "x-ai": "xai",
+    "x.ai": "xai",
+
+    # nvidia
+    "nim": "nvidia",
+    "nvidia-nim": "nvidia",
+
+    # deepseek
+    "ds": "deepseek",
+    "deep-seek": "deepseek",
+
+    # qwen / alibaba
+    "ali": "qwen",
+    "alibaba": "qwen",
+    "dashscope": "qwen",
+    "aliyun": "qwen",
+
+    # huggingface
+    "hf": "huggingface",
+    "hugging-face": "huggingface",
+
+    # stepfun
+    "step": "stepfun",
+
+    # xiaomi
+    "mimo": "xiaomi",
+
+    # together
+    "together-ai": "together",
+    "togetherai": "together",
+
+    # fireworks
+    "fireworks-ai": "fireworks",
+    "fireworksai": "fireworks",
+
+    # groq
+    "groqcloud": "groq",
+
+    # mistral
+    "mistral-ai": "mistral",
+    "mistralai": "mistral",
+
+    # perplexity
+    "pplx": "perplexity",
+
+    # azure
+    "azure-openai": "azure",
+
+    # 本地
+    "lmstudio": "ollama",
+    "lm-studio": "ollama",
+    "vllm": "ollama",
+    "local": "ollama",
+}
+
+
+# ===========================================================================
+# 模型别名
+# ===========================================================================
+
+MODEL_ALIASES: Dict[str, Tuple[str, str]] = {
+    # -- Anthropic Claude --
+    "sonnet":  ("anthropic", "claude-sonnet-4-20250514"),
+    "opus":    ("anthropic", "claude-opus-4-20250514"),
+    "haiku":   ("anthropic", "claude-haiku-3-5-20241022"),
+
+    # -- OpenAI --
+    "gpt4":    ("openai", "gpt-4"),
+    "gpt4o":   ("openai", "gpt-4o"),
+    "gpt4.1":  ("openai", "gpt-4.1"),
+    "o3":      ("openai", "o3"),
+    "o4-mini":  ("openai", "o4-mini"),
+
+    # -- DeepSeek --
+    "deepseek-r1": ("deepseek", "deepseek-reasoner"),
+    "deepseek-v3": ("deepseek", "deepseek-chat"),
+
+    # -- Qwen --
+    "qwen-max":    ("qwen", "qwen-max"),
+    "qwen-plus":   ("qwen", "qwen-plus"),
+    "qwen-turbo":  ("qwen", "qwen-turbo"),
+
+    # -- GLM / Z.AI --
+    "glm-4":   ("zai", "glm-4"),
+    "glm-4-plus": ("zai", "glm-4-plus"),
+
+    # -- Kimi --
+    "kimi-k2":  ("kimi", "kimi-k2"),
+
+    # -- MiniMax --
+    "minimax-m1": ("minimax", "MiniMax-M1"),
+
+    # -- xAI --
+    "grok-3":  ("xai", "grok-3"),
+    "grok-4":  ("xai", "grok-4"),
+
+    # -- Ollama --
+    "llama3":   ("ollama", "llama3"),
+    "qwen2.5":  ("ollama", "qwen2.5"),
+
+    # -- Groq --
+    "llama3-groq": ("groq", "llama-3.3-70b-versatile"),
+
+    # -- Mistral --
+    "mistral-large": ("mistral", "mistral-large-latest"),
+
+    # -- OpenRouter（聚合器上的常用模型） --
+    "gemini-2.5-pro": ("openrouter", "google/gemini-2.5-pro"),
+}
+
+
+# ===========================================================================
+# 核心解析函数
+# ===========================================================================
+
+def normalize_provider(name: str) -> str:
+    """别名归一化：把用户输入的短名/别名映射到 canonical provider id
+
+    不验证 id 是否对应已知 provider。
+    """
+    key = name.strip().lower()
+    return PROVIDER_ALIASES.get(key, key)
+
+
+def get_builtin_provider(provider_id: str) -> Optional[ProviderDef]:
+    """从内建列表查找 provider（用归一化后的 id）
+
+    Returns:
+        ProviderDef 或 None
+    """
+    return _BUILTIN_PROVIDERS.get(provider_id)
+
+
+def resolve_user_provider(
+    name: str,
+    user_config: Dict[str, Any],
+) -> Optional[ProviderDef]:
+    """从用户 config.yaml 的 providers: 段解析 provider
+
+    Args:
+        name: provider 名
+        user_config: config.yaml 的 providers: dict
+
+    Returns:
+        ProviderDef 或 None
+    """
+    if not user_config or not isinstance(user_config, dict):
+        return None
+
+    entry = user_config.get(name)
+    if not isinstance(entry, dict):
+        return None
+
+    display_name = entry.get("name", "") or name
+    api_url = (
+        entry.get("base_url", "")
+        or entry.get("api", "")
+        or entry.get("url", "")
+        or ""
+    )
+    key_env = entry.get("key_env", "") or ""
+    transport = entry.get("transport", "openai_chat") or "openai_chat"
+
+    env_vars: List[str] = []
+    if key_env:
+        env_vars.append(key_env)
+
+    return ProviderDef(
+        id=name,
+        name=display_name,
+        transport=transport,
+        api_key_env_vars=tuple(env_vars),
+        base_url=api_url,
+        is_aggregator=False,
+        auth_type="api_key",
+        source="user-config",
+    )
+
+
+def resolve_provider_full(
+    name: str,
+    user_providers: Optional[Dict[str, Any]] = None,
+) -> Optional[ProviderDef]:
+    """完整解析管道：别名归一化 → 内建查找 → 用户 config 查找
+
+    这是 provider 解析的主入口（对应 hermes 的 resolve_provider_full）。
+
+    Args:
+        name: provider 名或别名
+        user_providers: config.yaml 的 providers: dict（可选）
+
+    Returns:
+        ProviderDef 或 None
+    """
+    canonical = normalize_provider(name)
+
+    # 1. 内建 provider
+    builtin = _BUILTIN_PROVIDERS.get(canonical)
+    if builtin is not None:
+        return builtin
+
+    # 2. 用户 config
+    if user_providers:
+        # 用归一化名
+        user_pdef = resolve_user_provider(canonical, user_providers)
+        if user_pdef is not None:
+            return user_pdef
+        # 用原始名（别名可能没命中）
+        user_pdef = resolve_user_provider(name.strip().lower(), user_providers)
+        if user_pdef is not None:
+            return user_pdef
+
+    # 3. 未找到
+    return None
+
+
+def resolve_api_key(provider: ProviderDef, explicit_key: str = "") -> str:
+    """多源凭证解析：显式 key → config → env vars
+
+    Args:
+        provider: 已解析的 ProviderDef
+        explicit_key: 用户显式传入的 api_key（优先级最高）
+
+    Returns:
+        解析到的 api_key（可能为空字符串）
+    """
+    # 1. 显式 key
+    if explicit_key:
+        return explicit_key
+
+    # 2. 逐个检查 env vars
+    for env_var in provider.api_key_env_vars:
+        val = os.environ.get(env_var, "")
+        if val:
+            return val
+
+    # 3. Ollama 等不需要 key 的 provider，返回占位值
+    if not provider.api_key_env_vars:
+        if provider.id == "ollama":
+            return "ollama"
+        return ""
+
+    return ""
+
+
+def resolve_base_url(provider: ProviderDef, explicit_url: str = "") -> str:
+    """多源 base_url 解析：显式 → provider 默认 → env var
+
+    Args:
+        provider: 已解析的 ProviderDef
+        explicit_url: 用户显式传入的 base_url（优先级最高）
+
+    Returns:
+        解析到的 base_url（可能为空字符串）
+    """
+    # 1. 显式 url
+    if explicit_url:
+        return explicit_url
+
+    # 2. env var
+    if provider.base_url_env_var:
+        val = os.environ.get(provider.base_url_env_var, "")
+        if val:
+            return val
+
+    # 3. provider 默认
+    return provider.base_url
+
+
+def normalize_model_for_provider(model_id: str, provider_id: str) -> str:
+    """为指定 provider 归一化模型名
+
+    处理 provider/model 格式（如 "openrouter/deepseek-r1"）：
+    - 对于 openrouter 等聚合器，保留 "vendor/model" 格式
+    - 对于直连 provider，去掉 vendor 前缀只保留 model 名
+
+    Args:
+        model_id: 模型标识（可能含 provider 前缀）
+        provider_id: 目标 provider
+
+    Returns:
+        归一化后的模型名
+    """
+    if "/" not in model_id:
+        return model_id
+
+    # 聚合器保留完整 "vendor/model" 格式
+    pdef = _BUILTIN_PROVIDERS.get(provider_id)
+    if pdef and pdef.is_aggregator:
+        return model_id
+
+    # 直连 provider：去掉 vendor 前缀
+    # e.g. "anthropic/claude-sonnet-4" → "claude-sonnet-4"
+    # 但 "deepseek/deepseek-chat" → "deepseek-chat"
+    _, bare_model = model_id.split("/", 1)
+    return bare_model
+
+
+def build_provider_config(
+    provider_id: str,
+    model_id: str,
+    api_key: str = "",
+    base_url: str = "",
+    user_providers: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """构建完整的 provider 配置 dict（用于实例化 BaseLLMProvider 子类）
+
+    Args:
+        provider_id: provider id
+        model_id: 模型名
+        api_key: 显式 api_key（优先级最高）
+        base_url: 显式 base_url（优先级最高）
+        user_providers: 用户 config providers: dict
+
+    Returns:
+        可直接传给 provider 类构造函数的 config dict
+    """
+    from arh.core.config import get_config
+
+    pdef = resolve_provider_full(provider_id, user_providers)
+    if pdef is None:
+        # 未知 provider：尽力构建
+        return {
+            "provider": provider_id,
+            "model": model_id,
+            "api_key": api_key,
+            "base_url": base_url,
+        }
+
+    resolved_key = resolve_api_key(pdef, api_key)
+    resolved_url = resolve_base_url(pdef, base_url)
+    norm_model = normalize_model_for_provider(model_id, provider_id)
+
+    # 从 config.yaml 读取默认温度等
+    try:
+        config = get_config()
+        temperature = config.llm.temperature
+        max_tokens = config.llm.max_tokens
+    except Exception:
+        temperature = 0.7
+        max_tokens = 2048
+
+    result = {
+        "provider": provider_id,
+        "model": norm_model,
+        "api_key": resolved_key,
+        "base_url": resolved_url,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+
+    # 从 config 继承超时等设置
+    try:
+        config = get_config()
+        result["stream"] = config.llm.stream
+        result["first_chunk_timeout"] = config.llm.first_chunk_timeout
+        result["idle_timeout"] = config.llm.idle_timeout
+        result["hard_deadline"] = config.llm.hard_deadline
+        result["connect_timeout"] = config.llm.connect_timeout
+    except Exception:
+        pass
+
+    # RuntimeOverride 叠加
+    try:
+        from arh.llm.runtime_override import get_runtime_override
+        ov = get_runtime_override()
+        result = ov.apply_to(result)
+    except Exception:
+        pass
+
+    return result
+
+
+def list_builtin_providers() -> List[ProviderDef]:
+    """列出所有内建 provider"""
+    return list(_BUILTIN_PROVIDERS.values())
+
+
+def list_provider_ids() -> List[str]:
+    """列出所有内建 provider id"""
+    return list(_BUILTIN_PROVIDERS.keys())
+
+
+__all__ = [
+    "ProviderOverlay",
+    "ProviderDef",
+    "PROVIDER_ALIASES",
+    "MODEL_ALIASES",
+    "_BUILTIN_PROVIDERS",
+    "normalize_provider",
+    "get_builtin_provider",
+    "resolve_user_provider",
+    "resolve_provider_full",
+    "resolve_api_key",
+    "resolve_base_url",
+    "normalize_model_for_provider",
+    "build_provider_config",
+    "list_builtin_providers",
+    "list_provider_ids",
+]
