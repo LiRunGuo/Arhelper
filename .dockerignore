@@ -1,0 +1,60 @@
+# ARH - AI Research Helper
+# Docker ignore — 排除不需要进镜像的文件
+
+# 版本控制
+.git
+.gitignore
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Python 缓存
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+dist/
+build/
+*.egg
+
+# 虚拟环境
+.venv/
+venv/
+
+# 运行时数据（挂载卷，不进镜像）
+data/
+logs/
+cache/
+tmp/
+
+# 测试
+tests/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 文档（非运行时必需）
+docs/
+*.md
+!README.md
+
+# 外部参考仓库（不进镜像）
+hermes-agent/
+claude-code-sourcemap-main/
+openclaw/
+OpenHarness/
+AstrBot/
+nanobot/
+
+# Docker 自身
+Dockerfile
+docker-compose.yaml
+docker-compose.yml
+.dockerignore
+
+# 杂项
+.DS_Store
+.env

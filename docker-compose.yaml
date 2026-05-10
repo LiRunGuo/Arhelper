@@ -1,46 +1,45 @@
-version: "3.8"
+# ARH - AI Research Helper  Docker Compose
+# 参考 hermes-agent 的单挂载点 + 多 profile 设计
 
 services:
   arh:
     build: .
-    image: arh:latest
+    image: lirunguo/arh:latest
     container_name: arh
+    restart: unless-stopped
+    command: chat
     ports:
-      - "8900:8900"    # API 服务端口
+      - "8900:8900"    # Gateway API
+    volumes:
+      - ~/.arh:/opt/data    # 单挂载点（Hermes 设计：所有状态在一个目录）
     environment:
       - TZ=Asia/Shanghai
-      - ARH_LLM_API_KEY=${ARH_LLM_API_KEY:-}
-      - ARH_DEBUG=false
-    env_file:
-      - .env
-    volumes:
-      - ./data:/app/data       # 数据持久化（数据库、记忆）
-      - ./logs:/app/logs       # 日志持久化
-      - ./config.yaml:/app/config.yaml:ro  # 配置文件（只读）
-    restart: unless-stopped
-    depends_on:
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import httpx; r = httpx.get('http://localhost:8900/api/health'); assert r.status_code == 200"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
+      # API Keys（优先级高于 .env 文件中的值）
+      # - ARH_LLM_API_KEY=${ARH_LLM_API_KEY:-}
+      # - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      # - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      # UID/GID 映射（匹配宿主机用户，避免权限问题）
+      # - ARH_UID=${ARH_UID:-10000}
+      # - ARH_GID=${ARH_GID:-10000}
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: "2.0"
 
-  redis:
-    image: redis:7-alpine
-    container_name: arh-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis-data:/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
+  # 可选：Redis 缓存
+  # 取消注释以启用
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: arh-redis
+  #   volumes:
+  #     - redis-data:/data
+  #   restart: unless-stopped
+  #   healthcheck:
+  #     test: ["CMD", "redis-cli", "ping"]
+  #     interval: 10s
+  #     timeout: 3s
+  #     retries: 3
 
-volumes:
-  redis-data:
+# volumes:
+#   redis-data:
