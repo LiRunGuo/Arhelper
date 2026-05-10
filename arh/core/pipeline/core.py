@@ -419,26 +419,25 @@ class LLMChatStage(BaseStage):
             if self.enable_tools:
                 from arh.tools.registry import tool_registry
                 from arh.core.agent_loop import AgentLoop
-                from arh.core.compact import AutoCompactor
+                from arh.core.context_engine import ContextEngine
 
                 # 确保工具已发现
                 if not tool_registry.list_tools():
                     tool_registry.auto_discover()
 
-                # 创建 AutoCompactor（上下文自动压缩）
-                compact_threshold = getattr(config.llm, 'security', None)
-                if compact_threshold:
-                    compact_threshold = getattr(compact_threshold, 'auto_compact_threshold', 100000)
-                else:
-                    compact_threshold = 100000
-                compactor = AutoCompactor(
+                # 创建 ContextEngine（统一使用，替代旧 AutoCompactor）
+                security = getattr(config.llm, 'security', None)
+                context_engine = ContextEngine(
                     provider=provider,
-                    max_tokens=compact_threshold,
+                    max_tokens=getattr(security, 'auto_compact_threshold', 100000) if security else 100000,
+                    threshold_ratio=getattr(security, 'compress_threshold_ratio', 0.5) if security else 0.5,
+                    model_context_window=0,  # Pipeline 路径暂无 model_info
                     keep_recent_turns=4,
+                    protect_last_n=getattr(security, 'protect_last_n', 20) if security else 20,
                 )
 
                 # 自动 Checkpoint：若当前会话有 in_progress 任务，挂载快照回调
-                final_compact_cb = compactor.compact
+                final_compact_cb = context_engine.compact
                 try:
                     from arh.runtime.task_store import task_store
                     from arh.runtime.checkpoint import make_compact_with_checkpoint
@@ -458,7 +457,7 @@ class LLMChatStage(BaseStage):
                                 runtime_id=runtime_id,
                                 session_id=session_id,
                                 save_every_n_turns=2,
-                                inner_compact=compactor.compact,
+                                inner_compact=context_engine.compact,
                             )
                             logger.info(
                                 f"[Checkpoint] 自动挂载到 task #{active_task.id} "

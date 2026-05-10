@@ -595,8 +595,24 @@ class AgentRuntime:
             # 参考 hermes-agent compression.threshold=0.5
             model_window = getattr(provider, "context_window", 0) or 0
             if not model_window:
-                # 兜底：尝试从 model 信息或 config 读
-                model_window = getattr(getattr(provider, "model_info", None), "context_window", 0) or 0
+                # 尝试从 ProviderDef / models.dev catalog 获取
+                try:
+                    from arh.llm.providers_def import resolve_provider_full
+                    pdef = resolve_provider_full(config.llm.provider)
+                    if pdef is not None:
+                        model_name = config.llm.model
+                        # 先从 models.dev 查找
+                        from arh.llm.models_catalog import get_model_info, find_model
+                        info = get_model_info(pdef.id, model_name)
+                        if info is None:
+                            info = find_model(model_name)
+                        if info is not None:
+                            model_window = info.context_length or 0
+                    # 兜底：从 config 读
+                    if not model_window:
+                        model_window = getattr(config.llm.security, "max_context_tokens", 0) or 0
+                except Exception:
+                    model_window = getattr(config.llm.security, "max_context_tokens", 0) or 0
 
             context_engine = ContextEngine(
                 provider=provider,

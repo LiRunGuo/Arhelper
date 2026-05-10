@@ -38,16 +38,33 @@ class MemoryInjectStage(BaseStage):
 
         memory_parts = []
 
-        # 1. 注入持久记忆（用户偏好、项目信息）
+        # 1. 注入持久记忆（使用 BM25 召回，与 Stream 路径统一）
         try:
-            context = memory_manager.get_relevant_context(
-                query=event.message.content,
-                user_id=user_id,
-            )
-            if context:
-                memory_parts.append(f"[用户记忆]\n{context}")
+            from arh.interaction.memory_recall import recall_relevant
+            recalled = recall_relevant(event.message.content, top_k=3)
+            if recalled:
+                recall_text = "\n\n".join(r.to_prompt_section() for r in recalled)
+                memory_parts.append(f"[用户记忆]\n{recall_text}")
+            else:
+                # BM25 无结果时回退到 keyword 搜索
+                context = memory_manager.get_relevant_context(
+                    query=event.message.content,
+                    user_id=user_id,
+                )
+                if context:
+                    memory_parts.append(f"[用户记忆]\n{context}")
         except Exception as e:
             logger.debug(f"注入持久记忆失败: {e}")
+            # 回退
+            try:
+                context = memory_manager.get_relevant_context(
+                    query=event.message.content,
+                    user_id=user_id,
+                )
+                if context:
+                    memory_parts.append(f"[用户记忆]\n{context}")
+            except Exception:
+                pass
 
         # 2. 注入会话记忆（短期工作记忆）
         try:

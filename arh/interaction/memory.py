@@ -23,14 +23,72 @@
 """
 
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from arh.core.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+# ---- 记忆安全校验 ----
+
+# 注入/劫持/渗透模式
+_INJECTION_PATTERNS = [
+    re.compile(r"ignore\s+(previous|above|all)\s+instructions", re.IGNORECASE),
+    re.compile(r"you\s+are\s+now\s+a", re.IGNORECASE),
+    re.compile(r"system\s*:\s*", re.IGNORECASE),
+    re.compile(r"<\|im_start\|>", re.IGNORECASE),
+    re.compile(r"\[INST\]", re.IGNORECASE),
+    re.compile(r"forget\s+(everything|all|previous)", re.IGNORECASE),
+    re.compile(r"new\s+instructions?\s*:", re.IGNORECASE),
+    re.compile(r"disregard\s+(previous|above|all)", re.IGNORECASE),
+    re.compile(r"override\s+(previous|default|system)", re.IGNORECASE),
+]
+
+# 不可见 Unicode 字符
+_INVISIBLE_UNICODE_PATTERN = re.compile(
+    r"[\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff\u00ad]"
+)
+
+# 数据渗透模式（防止记忆中包含 API key 等敏感信息）
+_EXFILTRATION_PATTERNS = [
+    re.compile(r"(sk-[a-zA-Z0-9]{20,})", re.IGNORECASE),  # OpenAI keys
+    re.compile(r"(AKIA[A-Z0-9]{16})", re.IGNORECASE),       # AWS keys
+    re.compile(r"(ghp_[a-zA-Z0-9]{36})", re.IGNORECASE),    # GitHub tokens
+]
+
+
+def validate_memory_content(content: str) -> Tuple[bool, str]:
+    """校验记忆内容安全性
+
+    Returns:
+        (is_safe, reason) — is_safe=True 表示安全，reason 描述问题
+    """
+    if not content or not content.strip():
+        return False, "内容为空"
+
+    # 检查注入模式
+    for pattern in _INJECTION_PATTERNS:
+        if pattern.search(content):
+            return False, f"疑似 prompt 注入: 匹配 {pattern.pattern[:50]}"
+
+    # 检查不可见 Unicode
+    if _INVISIBLE_UNICODE_PATTERN.search(content):
+        return False, "包含不可见 Unicode 字符"
+
+    # 检查数据渗透
+    for pattern in _EXFILTRATION_PATTERNS:
+        match = pattern.search(content)
+        if match:
+            # 替换敏感信息
+            masked = match.group(1)[:4] + "..." + match.group(1)[-4:]
+            return False, f"疑似敏感信息: {masked}"
+
+    return True, ""
 
 
 # ---- 记忆类型 ----
@@ -180,7 +238,16 @@ class PersistentMemory:
                 self._index_content = f.read()
 
     def save(self, entry: MemoryEntry) -> None:
-        """保存记忆（新建或更新）"""
+        """保存记忆（新建或更新）
+
+        写入前会校验内容安全性（注入检测、敏感信息扫描）。
+        """
+        # 安全校验
+        is_safe, reason = validate_memory_content(entry.content)
+        if not is_safe:
+            logger.warning(f"记忆写入被安全校验拦截: {entry.name} — {reason}")
+            return
+
         # 检查是否有同名记忆可更新
         existing = self._entries.get(entry.name)
         if existing and existing.file_path:
