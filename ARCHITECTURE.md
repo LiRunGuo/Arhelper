@@ -101,7 +101,15 @@
 | `web_search.py` | `web_search` | 否 |
 | `crawl.py` | `crawl` | **是** |
 | `search.py` | `search_paper` | 否 |
+| `search_openalex.py` | `search_openalex` | 否 |
 | `analyze.py` | `analyze_paper` | 否 |
+| `find_citations.py` | `find_citations` | 否（智能 ID 解析） |
+| `find_references.py` | `find_references` | 否（智能 ID 解析） |
+| `find_similar.py` | `find_similar` | 否（智能 ID 解析） |
+| `check_oa.py` | `check_oa` | 否 |
+| `export_citation.py` | `export_citation` | 否（Crossref Negotiation + 本地回退） |
+| `literature_review.py` | `literature_review` | 否（多源搜索 + 主题聚类） |
+| `get_daily_papers.py` | `get_daily_papers` | 否 |
 | `recommend.py` | `research_recommend` | 否 |
 | `task_manage.py` | `task_manage` | 否（但 plan 模式必需） |
 | `enter_plan_mode.py` / `exit_plan_mode.py` | 切换 plan/execute | 控制 |
@@ -110,6 +118,26 @@
 | `resume_task.py` | `resume_task` | 控制 |
 
 工具的 API schema 由 `registry.to_api_schemas()` 生成，按 LLM provider 归一化；支持 `context` 注入到工具执行时。
+
+**论文 ID 智能解析**：`find_citations` / `find_references` / `find_similar` 三个工具内置 `_resolve_paper_id()`，自动将论文标题解析为 S2 ID（通过搜索），同时识别 DOI、Arxiv ID、S2 URL、Arxiv URL 等格式。用户输入 "attention is all you need" 即可，无需手动查找 S2 ID。
+
+**引用格式导出**：`export_citation` 优先通过 Crossref Content Negotiation 获取权威 BibTeX/RIS/APA/MLA，若 DOI 无法解析则回退到 S2 元数据本地组装。
+
+**文献综述**：`literature_review` 同时搜索 OpenAlex + Semantic Scholar，去重后按引用数排序，按 `fields_of_study` 主题聚类，返回结构化综述报告（主题分类 + 年份趋势 + 分布统计）。
+
+### `arh/data/`
+
+| 模块 | 作用 |
+| --- | --- |
+| `database.py` | `DatabaseManager`：SQLAlchemy engine 创建、表创建、**自动迁移**（`_auto_migrate` 对比 Model 定义与 PRAGMA table_info，ALTER TABLE ADD COLUMN 补齐缺失列） |
+| `models.py` | ORM 模型：`Paper`（含 doi、s2_id、openalex_id、citation_count、oa_status、venue、tldr、fields_of_study 等字段）、`DailyDigest`、`UserPreference` |
+
+### `arh/server/`
+
+| 模块 | 作用 |
+| --- | --- |
+| `mcp_server.py` | FastMCP 服务器：SSE（HTTP）+ stdio 双模式，自动注册所有工具，支持 CORS |
+| `main.py` | 服务器启动入口：解析命令行参数，加载配置，启动 MCP 服务 |
 
 ### `arh/gateway/`
 
@@ -157,7 +185,15 @@ LLM 可以 `run_skill` 工具调用，也可以让 `SkillLoader` 把描述塞进
 ### `arh/crawler/` `arh/research/` `arh/interaction/`
 
 - `crawler/`：arxiv / github / huggingface / openreview 各自独立 crawler；`scheduler.py` 接 APScheduler 做定时抓取
-- `research/`：在 crawler 之上做 `analyzer` / `recommender` / `tracker` / `advisor` 的科研侧语义服务
+- `research/`：
+  - `s2_client.py`：Semantic Scholar 客户端（论文搜索、引用/参考文献、推荐；无 API Key 时 3s 限速）
+  - `openalex_client.py`：OpenAlex 客户端（论文搜索、Works/Authors/Venues）
+  - `crossref_client.py`：Crossref 客户端（DOI 查询、元数据获取）
+  - `unpaywall_client.py`：Unpaywall 客户端（开放获取状态 + PDF 链接）
+  - `pwc_client.py`：Papers With Code 客户端（代码/数据集链接）
+  - `api_client.py`：`BaseAPIClient` 基类（速率限制、指数退避重试、超时、follow_redirects）
+  - `search_backend.py`：多源搜索调度（OpenAlex + S2，中文查询自动翻译）
+  - `keyword_translator.py`：中文学术关键词→英文翻译（内置学术词典 + 去重）
 - `interaction/`：
   - `memory.py` / `memory_index.py` / `memory_recall.py`：MEMORY.md + 主题文件 + 召回
   - `auto_memory.py`：自动记忆提取（按 turn 间隔）
@@ -203,6 +239,12 @@ LLM 可以 `run_skill` 工具调用，也可以让 `SkillLoader` 把描述塞进
 1. 在 `arh/tools/` 新建 `my_tool.py`，继承 `BaseTool`，实现 `name` / `description` / `parameters` / `run()`。
 2. 若是副作用工具，在 `run()` 里按需调用 `ApprovalGate` 或让 `PlanMode` 的默认规则接管（写类工具名在 plan 黑名单里）。
 3. 启动时 `registry.auto_discover()` 会自动扫到。
+
+### 新增一个 API Client
+1. 在 `arh/research/` 新建 `my_client.py`，继承 `BaseAPIClient`（`api_client.py`），实现 `__init__`（设置 base_url/rate_limit）和业务方法。
+2. `BaseAPIClient` 自带速率限制（令牌桶）、指数退避重试（可重试状态码可配）、超时控制、`follow_redirects`。
+3. 在 `arh/tools/` 对应工具中通过 `get_xxx_client()` 单例调用。
+4. 若 API 需要 email/API key，在 `config.yaml` 的 `crawler` 段加配置项，同时在 `arh/core/config.py` 的 `CrawlerConfig` 中加字段。
 
 ### 新增一个 LLM Provider
 1. 在 `arh/llm/providers/` 新建模块，继承 `LLMProvider`，实现 `chat_completion` / `stream` / 能力声明。

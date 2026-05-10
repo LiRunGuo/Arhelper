@@ -153,14 +153,20 @@ ARH 默认以最高安全姿态运行：
 
 ## Built-in Tools
 
-19 个工具，Agent 可直接调用。安全策略见 `arh/tools/registry.py`。
+19→27 个工具，Agent 可直接调用。安全策略见 `arh/tools/registry.py`。
 
 | 类别 | 工具 | 说明 |
 | --- | --- | --- |
 | 文件 | `read_file` `write_file` `edit_file` `glob` `grep` | 读写 / 搜索 / 替换 |
 | 执行 | `exec` `process` | Shell 命令 + 子进程管理 |
 | 网络 | `web_fetch` `web_search` `crawl` | 网页抓取 / 搜索 / 爬虫（含 SSRF 防护） |
-| 科研 | `search_paper` `analyze_paper` `research_recommend` | 论文搜索 / 分析 / 选题建议 |
+| 论文搜索 | `search_paper` `search_openalex` | 多源论文搜索 / OpenAlex 精确搜索 |
+| 论文分析 | `analyze_paper` `find_citations` `find_references` `find_similar` | 论文分析 / 引用链 / 参考文献 / 相似论文 |
+| 开放获取 | `check_oa` | Unpaywall 开放获取检测 + PDF 链接 |
+| 引用导出 | `export_citation` | BibTeX / RIS / APA / MLA 格式导出 |
+| 文献综述 | `literature_review` | 多源搜索 + 主题聚类 + 趋势分析 |
+| 每日精选 | `get_daily_papers` | arXiv / HuggingFace / GitHub 每日精选 |
+| 选题建议 | `research_recommend` | 选题 / 方向建议 |
 | Agent | `task_manage` `enter_plan_mode` `exit_plan_mode` `spawn_subagent` `run_skill` `resume_task` | 任务 / 计划 / 子 Agent / Skill 调度 |
 
 ---
@@ -187,8 +193,12 @@ gateway:
     auth_mode: "none"        # none / token / password
 
 crawler:
-  enabled_platforms: ["arxiv", "huggingface", "github"]
+  enabled_platforms: ["arxiv", "huggingface", "github", "semantic_scholar", "openalex"]
   keywords: ["大语言模型", "计算机视觉"]
+  semantic_scholar_api_key: ""   # 推荐，大幅提高 S2 速率
+  unpaywall_email: ""            # 必填，Unpaywall API 需要
+  crossref_email: ""             # 推荐，进入 Crossref polite pool
+  openalex_email: ""             # 可选，进入 OpenAlex polite pool
 
 memory:
   auto_extract: true
@@ -206,6 +216,9 @@ memory:
 | `ARH_GATEWAY_PORT` | Gateway 端口 | `8900` |
 | `ARH_GATEWAY_TOKEN` | Gateway 认证 Token | `my-secret-token` |
 | `ARH_RESUME_SESSION` | 恢复指定会话 | `20260507-abc123` |
+| `UNPAYWALL_EMAIL` | Unpaywall API 邮箱（必需） | `you@example.com` |
+| `CROSSREF_EMAIL` | Crossref API 邮箱（推荐） | `you@example.com` |
+| `OPENALEX_EMAIL` | OpenAlex API 邮箱（可选） | `you@example.com` |
 
 配置文件中可用 `${ENV_VAR}` 引用环境变量。
 
@@ -218,16 +231,18 @@ arh/
 ├── cli_entry.py          # CLI 入口（argparse 子命令）
 ├── core/                 # App 生命周期 / agent_loop / context_engine / logger / paths
 ├── runtime/              # AgentRuntime / approval / plan_mode / checkpoint / session_reflector / skill_extractor
-├── tools/                # 19 个 LLM 可调用工具 + registry + ssrf_guard
+├── tools/                # 27 个 LLM 可调用工具 + registry + ssrf_guard
+├── data/                 # SQLAlchemy ORM + SQLite 数据库（auto-migration）
+├── server/               # FastMCP 服务器（SSE/stdio 双模式）
 ├── gateway/              # Hub-Spoke 控制面（cli ✅ / telegram ✅ / feishu 🔧 / wechat 🔧 / api）
 ├── llm/                  # providers / provider_registry / prompt_cache / openrouter_catalog
 ├── crawler/              # arxiv / huggingface / github / openreview
-├── research/             # advisor / analyzer / recommender / tracker
+├── research/             # s2_client / openalex_client / crossref_client / unpaywall_client / pwc_client / search_backend / keyword_translator
 ├── interaction/          # memory / memory_index / memory_recall / auto_memory / persona / nlu
 ├── skills/               # builtin (11) + learned skill loader
 ├── ui/                   # console / theme / renderer（rich TUI）
 └── plugins/              # 内置插件（help / daily_push）
-tests/                    # pytest 用例（92 个，覆盖审批/压缩/会话隔离/模型切换/UI/CLI/幻觉检查）
+tests/                    # pytest 用例（192 个，覆盖审批/压缩/会话隔离/模型切换/UI/CLI/学术工具/幻觉检查）
 docs/                     # 子模块文档（如 TELEGRAM_SETUP.md）
 main.py                   # 兼容入口（= arh.cli_entry）
 ```
@@ -238,10 +253,10 @@ main.py                   # 兼容入口（= arh.cli_entry）
 
 ```bash
 pip install -e ".[dev]"
-pytest                  # 92 tests
+pytest                  # 192 tests
 ```
 
-覆盖：审批指纹、上下文压缩、日志系统、session_id 隔离、模型切换、UI 渲染、CLI 命令、幻觉检查。
+覆盖：审批指纹、上下文压缩、日志系统、session_id 隔离、模型切换、UI 渲染、CLI 命令、学术工具链、幻觉检查。
 
 ---
 
@@ -264,6 +279,7 @@ pytest                  # 确认测试通过
 
 - 代码风格：`ruff check --fix`（line-length = 100, target = py39）
 - 新工具：在 `arh/tools/` 新建模块，继承 `BaseTool`，实现 `name` / `description` / `parameters` / `run()`。`registry.auto_discover()` 会自动扫到。
+- 新 API Client：在 `arh/research/` 新建模块，继承 `BaseAPIClient`（带速率限制、重试、超时），在对应工具中按需调用。
 - 新 Skill：在 `arh/skills/builtin/` 写 `.md`（YAML frontmatter + body），`SkillLoader` 自动加载。
 - 新 LLM Provider：在 `arh/llm/providers/` 继承 `BaseLLMProvider`，实现 `chat` / `stream`。
 - 新通道：在 `arh/gateway/<channel>/` 实现 `init / start / stop / send`。
