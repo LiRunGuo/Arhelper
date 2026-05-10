@@ -157,11 +157,21 @@ class OpenAlexSearchBackend(SearchBackend):
     async def search(self, query: str, limit: int = 10, **filters) -> List[SearchHit]:
         try:
             from arh.research.openalex_client import get_openalex_client
+            from arh.research.keyword_translator import translate_chinese_keywords
             oa = get_openalex_client()
+
+            # OpenAlex 对中文支持差，先翻译为英文
+            search_query = translate_chinese_keywords(query)
+            # 提取翻译后的英文部分用于搜索
+            import re
+            english_terms = re.findall(r'[A-Za-z][A-Za-z0-9\- ]*[A-Za-z0-9]', search_query)
+            if english_terms:
+                search_query = " ".join(english_terms)
+
             oa_filters = {}
             if filters.get("year"):
                 oa_filters["publication_year"] = str(filters["year"])
-            works = await oa.search_works(query=query, limit=limit, filters=oa_filters if oa_filters else None)
+            works = await oa.search_works(query=search_query, limit=limit, filters=oa_filters if oa_filters else None)
             hits = []
             for w in works:
                 hits.append(SearchHit(

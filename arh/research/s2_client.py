@@ -31,7 +31,8 @@ class SemanticScholarClient(AcademicAPIClient):
     base_url = "https://api.semanticscholar.org/graph/v1"
 
     def __init__(self, api_key: str = "", **kwargs):
-        super().__init__(rate_limit=1.0 if not api_key else 0.1, **kwargs)
+        # 无 Key 时更保守（3s），避免频繁 429；有 Key 时 0.1s
+        super().__init__(rate_limit=3.0 if not api_key else 0.1, **kwargs)
         self._api_key = api_key
 
     def _default_headers(self) -> Dict[str, str]:

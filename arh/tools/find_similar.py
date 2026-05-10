@@ -64,12 +64,15 @@ class FindSimilarTool(BaseTool):
         except ImportError:
             return ToolResult.internal_error("semanticscholar 包未安装，请运行: pip install semanticscholar")
 
+        # 智能解析 paper_id：标题 → S2 ID
+        resolved_id = await self._resolve_paper_id(paper_id, s2)
+
         try:
             # 先获取原论文信息
-            source_paper = await s2.get_paper(paper_id, fields="paperId,title,year,citationCount")
+            source_paper = await s2.get_paper(resolved_id, fields="paperId,title,year,citationCount")
             source_title = source_paper.get("title", "") if source_paper else paper_id
 
-            similar = await s2.get_recommendations(paper_id, limit=limit)
+            similar = await s2.get_recommendations(resolved_id, limit=limit)
             if not similar:
                 return ToolResult.ok(f"未找到与「{source_title}」相似的论文。")
 
@@ -94,3 +97,30 @@ class FindSimilarTool(BaseTool):
         except Exception as e:
             logger.error(f"相似论文查找失败: {e}", exc_info=True)
             return ToolResult.internal_error(str(e))
+
+    @staticmethod
+    async def _resolve_paper_id(paper_id: str, s2_client) -> str:
+        """智能解析 paper_id：标题→S2 ID"""
+        import re
+        pid = paper_id.strip()
+        if re.match(r'\d{4}\.\d{4,5}(?:v\d+)?$', pid):
+            return f"ARXIV:{pid}"
+        if pid.startswith("10.") and "/" in pid:
+            return f"DOI:{pid}"
+        if pid.startswith(("ARXIV:", "DOI:", "CorpusId:", "PMID:", "ACL:")):
+            return pid
+        if "semanticscholar.org/paper/" in pid:
+            match = re.search(r'/paper/([a-f0-9]{40})', pid)
+            if match:
+                return match.group(1)
+        if "arxiv.org" in pid:
+            match = re.search(r'(\d{4}\.\d{4,5}(?:v\d+)?)', pid)
+            if match:
+                return f"ARXIV:{match.group(1)}"
+        try:
+            results = await s2_client.search(query=pid, limit=1)
+            if results and results[0].get("s2_id"):
+                return results[0]["s2_id"]
+        except Exception:
+            pass
+        return paper_id

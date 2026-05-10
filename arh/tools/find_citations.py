@@ -64,8 +64,13 @@ class FindCitationsTool(BaseTool):
         except ImportError:
             return ToolResult.internal_error("semanticscholar 包未安装，请运行: pip install semanticscholar")
 
+        # 智能解析 paper_id：标题 → S2 ID
+        resolved_id = await self._resolve_paper_id(paper_id, s2)
+        if not resolved_id:
+            return ToolResult.ok(f"无法解析论文「{paper_id}」，请使用 Arxiv ID、DOI 或 S2 URL。")
+
         try:
-            citations = await s2.get_citations(paper_id, limit=limit)
+            citations = await s2.get_citations(resolved_id, limit=limit)
             if not citations:
                 return ToolResult.ok(f"未找到引用该论文的论文。可能是论文 ID 无效或该论文尚未被引用。")
 
@@ -89,3 +94,39 @@ class FindCitationsTool(BaseTool):
         except Exception as e:
             logger.error(f"引用查找失败: {e}", exc_info=True)
             return ToolResult.internal_error(str(e))
+
+    @staticmethod
+    async def _resolve_paper_id(paper_id: str, s2_client) -> str:
+        """智能解析 paper_id：如果是标题则搜索 S2 获取 ID
+
+        支持: Arxiv ID, DOI, S2 URL, Arxiv URL → 直接返回
+        否则视为标题 → S2 search 获取第一个结果的 s2_id
+        """
+        import re
+        pid = paper_id.strip()
+
+        # 已知格式直接返回
+        if re.match(r'\d{4}\.\d{4,5}(?:v\d+)?$', pid):  # Arxiv ID
+            return f"ARXIV:{pid}"
+        if pid.startswith("10.") and "/" in pid:  # DOI
+            return f"DOI:{pid}"
+        if pid.startswith(("ARXIV:", "DOI:", "CorpusId:", "PMID:", "ACL:")):
+            return pid
+        if "semanticscholar.org/paper/" in pid:
+            match = re.search(r'/paper/([a-f0-9]{40})', pid)
+            if match:
+                return match.group(1)
+        if "arxiv.org" in pid:
+            match = re.search(r'(\d{4}\.\d{4,5}(?:v\d+)?)', pid)
+            if match:
+                return f"ARXIV:{match.group(1)}"
+
+        # 否则视为标题，搜索 S2
+        try:
+            results = await s2_client.search(query=pid, limit=1)
+            if results and results[0].get("s2_id"):
+                return results[0]["s2_id"]
+        except Exception:
+            pass
+
+        return paper_id  # 回退：原样返回
