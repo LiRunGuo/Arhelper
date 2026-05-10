@@ -179,6 +179,13 @@ class CrawlerConfig(BaseModel):
     incremental: bool = Field(default=True, description="是否增量爬取")
     data_retention_days: int = Field(default=365, ge=1, description="数据保留天数")
 
+    # 学术 API 配置（Phase 0 新增）
+    semantic_scholar_api_key: str = Field(default="", description="Semantic Scholar API key（可选，提高速率限制）")
+    openalex_email: str = Field(default="", description="OpenAX polite pool email")
+    unpaywall_email: str = Field(default="", description="Unpaywall API email（必需）")
+    crossref_email: str = Field(default="", description="Crossref polite pool mailto")
+    ccf_deadlines_repo: str = Field(default="ccfddl/ccf-deadlines", description="CCF 截止日期 GitHub 仓库")
+
 
 class GatewaySecurityConfig(BaseModel):
     """网关安全配置（参考 OpenClaw 的 auth 设计）"""

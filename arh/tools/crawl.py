@@ -18,9 +18,16 @@ SOURCE_NAME_MAP = {
     "github": "github_trending",
     "huggingface": "huggingface",
     "openreview": "openreview",
+    "semanticscholar": "semanticscholar",
+    "s2": "semanticscholar",
+    "openalex": "openalex",
+    "pwc": "paperswithcode",
+    "paperswithcode": "paperswithcode",
+    "dblp": "dblp",
+    "ccf": "ccf_deadlines",
 }
 
-_STATIC_DESC = "触发数据爬取任务。可指定平台（arxiv/github/huggingface/openreview）进行数据采集。当用户需要获取最新数据或更新数据库时使用。"
+_STATIC_DESC = "触发数据爬取任务。可指定平台（arxiv/github/huggingface/openreview/semanticscholar/openalex/pwc/dblp/ccf）进行数据采集。当用户需要获取最新数据或更新数据库时使用。"
 
 
 class CrawlTool(BaseTool):
@@ -55,8 +62,8 @@ class CrawlTool(BaseTool):
             "properties": {
                 "source": {
                     "type": "string",
-                    "description": "爬取平台：arxiv, github, huggingface, openreview",
-                    "enum": ["arxiv", "github", "huggingface", "openreview"],
+                    "description": "爬取平台：arxiv, github, huggingface, openreview, semanticscholar, openalex, pwc, dblp, ccf",
+                    "enum": ["arxiv", "github", "huggingface", "openreview", "semanticscholar", "openalex", "pwc", "dblp", "ccf"],
                 },
                 "keyword": {
                     "type": "string",
@@ -76,7 +83,7 @@ class CrawlTool(BaseTool):
         return 120.0
 
     def get_display_summary(self) -> str:
-        return "爬取平台数据 (arxiv/github/hf/or)"
+        return "爬取平台数据"
 
     async def execute(self, **kwargs) -> ToolResult:
         source = self._require_str(kwargs, "source", "爬取平台")

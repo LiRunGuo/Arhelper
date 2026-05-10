@@ -40,6 +40,12 @@ dependencies = [
 
 [project.optional-dependencies]
 redis = ["redis>=4.6.0"]
+academic = [
+    "semanticscholar>=0.8.0",
+    "pyalex>=0.13",
+    "crossrefapi>=1.5.0",
+    "paperswithcode-client>=0.2.0",
+]
 dev = [
     "pytest>=7.0",
     "pytest-asyncio>=0.21",

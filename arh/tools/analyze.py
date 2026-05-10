@@ -2,7 +2,7 @@
 论文分析工具
 
 调用 PaperAnalyzer 解析论文核心内容。
-支持通过 Arxiv API 获取论文摘要和元信息。
+支持 Arxiv URL、DOI、Semantic Scholar URL 自动获取摘要和元信息。
 """
 
 from typing import Any, Dict
@@ -15,7 +15,7 @@ logger = get_logger(__name__)
 _DESC = (
     "解析论文的核心内容，包含研究方法、实验设计、实验结果、结论。"
     "当用户提供论文链接或需要深入分析论文时使用。"
-    "支持 Arxiv 链接自动获取摘要。"
+    "支持 Arxiv 链接、DOI、Semantic Scholar URL 自动获取摘要和引用信息。"
 )
 
 
@@ -25,7 +25,7 @@ class AnalyzeTool(BaseTool):
     """论文分析工具
 
     解析论文的核心内容，包括研究方法、实验设计、结果和结论。
-    如果提供了 Arxiv URL，会先通过 Arxiv API 获取论文摘要。
+    支持 Arxiv URL、DOI、Semantic Scholar URL 自动获取摘要和引用信息。
     """
 
     @property
@@ -42,7 +42,7 @@ class AnalyzeTool(BaseTool):
             "properties": {
                 "paper_url": {
                     "type": "string",
-                    "description": "论文 URL（如 Arxiv 链接）",
+                    "description": "论文 URL 或标识符（Arxiv 链接、DOI、S2 链接均可）",
                 },
                 "title": {
                     "type": "string",
@@ -67,13 +67,27 @@ class AnalyzeTool(BaseTool):
         title = self._optional_str(kwargs, "title")
         abstract = self._optional_str(kwargs, "abstract")
 
-        # 尝试从 Arxiv URL 获取论文信息
+        # 1. 尝试从 Arxiv URL 获取论文信息
         arxiv_info = await self._fetch_arxiv_info(paper_url)
         if arxiv_info:
             if not title:
                 title = arxiv_info.get("title", "")
             if not abstract:
                 abstract = arxiv_info.get("abstract", "")
+
+        # 2. 尝试从 Semantic Scholar 获取富化信息
+        s2_info = await self._fetch_s2_info(paper_url)
+        if s2_info:
+            if not title:
+                title = s2_info.get("title", "")
+            if not abstract:
+                abstract = s2_info.get("abstract", "")
+
+        # 3. 尝试从 DOI 获取信息
+        doi_info = await self._fetch_doi_info(paper_url)
+        if doi_info:
+            if not title:
+                title = doi_info.get("title", "")
 
         try:
             from arh.research.analyzer import paper_analyzer
@@ -87,6 +101,14 @@ class AnalyzeTool(BaseTool):
                 data["authors"] = arxiv_info.get("authors", [])
                 data["published"] = arxiv_info.get("published", "")
                 data["categories"] = arxiv_info.get("categories", [])
+            if s2_info:
+                data["citation_count"] = s2_info.get("citation_count", 0)
+                data["tldr"] = s2_info.get("tldr", "")
+                data["venue"] = s2_info.get("venue", "")
+                data["s2_id"] = s2_info.get("s2_id", "")
+                data["doi"] = s2_info.get("doi", "")
+            if doi_info:
+                data.setdefault("doi", doi_info.get("doi", ""))
 
             return ToolResult.ok(output=result, data=data)
         except Exception as e:
@@ -119,20 +141,60 @@ class AnalyzeTool(BaseTool):
 
         return {}
 
+    async def _fetch_s2_info(self, url: str) -> Dict[str, Any]:
+        """从 Semantic Scholar 获取论文富化信息（引用数、TLDR、venue）"""
+        try:
+            from arh.research.s2_client import get_s2_client
+            s2 = get_s2_client()
+            paper = await s2.get_paper(url)
+            if paper:
+                return paper
+        except ImportError:
+            logger.debug("semanticscholar 包未安装，S2 信息不可用")
+        except Exception as e:
+            logger.debug(f"S2 获取论文信息失败: {e}")
+        return {}
+
+    async def _fetch_doi_info(self, url: str) -> Dict[str, Any]:
+        """从 DOI 或 URL 解析 DOI 并获取 Crossref 信息（Phase 2 实现）"""
+        doi = self._extract_doi(url)
+        if not doi:
+            return {}
+
+        try:
+            from arh.research.crossref_client import get_crossref_client
+            cr = get_crossref_client()
+            work = await cr.get_work(doi)
+            if work:
+                return {"doi": doi, "title": work.get("title", ""), "venue": work.get("venue", "")}
+        except ImportError:
+            logger.debug("crossrefapi 包未安装，Crossref 信息不可用")
+        except Exception as e:
+            logger.debug(f"Crossref 获取论文信息失败: {e}")
+        return {}
+
     @staticmethod
     def _extract_arxiv_id(url: str) -> str:
-        """从 Arxiv URL 提取论文 ID
-
-        支持格式：
-        - http://arxiv.org/abs/2604.20795v1 → 2604.20795v1
-        - https://arxiv.org/abs/2604.20795 → 2604.20795
-        - http://arxiv.org/pdf/2604.20795v1 → 2604.20795v1
-        """
+        """从 Arxiv URL 提取论文 ID"""
         import re
         match = re.search(r'arxiv\.org/(?:abs|pdf)/(\d+\.\d+(?:v\d+)?)', url)
         if match:
             return match.group(1)
         match = re.search(r'(\d{4}\.\d{4,5}(?:v\d+)?)', url)
+        if match:
+            return match.group(1)
+        return ""
+
+    @staticmethod
+    def _extract_doi(url: str) -> str:
+        """从 URL 或字符串中提取 DOI"""
+        import re
+        # DOI URL: https://doi.org/10.xxxx/yyyy
+        match = re.search(r'doi\.org/(10\.\d{4,}/\S+)', url)
+        if match:
+            return match.group(1)
+        # 纯 DOI: 10.xxxx/yyyy
+        match = re.search(r'(10\.\d{4,}/\S+)', url)
         if match:
             return match.group(1)
         return ""
