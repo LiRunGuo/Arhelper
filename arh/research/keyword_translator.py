@@ -118,11 +118,21 @@ def translate_chinese_keywords(query: str) -> str:
 
     保留原始中文，追加英文术语。例如：
     "大语言模型推理优化" → "大语言模型推理优化 large language model"
+    自动去重：如果"大语言模型"已匹配，不再追加"语言模型"的翻译。
     """
+    # 按中文关键词长度降序排列，优先匹配长词
+    sorted_terms = sorted(CHINESE_ENGLISH_TERMS.items(), key=lambda x: len(x[0]), reverse=True)
+
     extra_terms = []
-    for cn, en in CHINESE_ENGLISH_TERMS.items():
+    matched_cn = set()  # 已匹配的中文术语
+
+    for cn, en in sorted_terms:
         if cn in query and en not in query:
+            # 检查是否已被更长的中文术语包含
+            if any(cn != longer and cn in longer and longer in query for longer in matched_cn):
+                continue
             extra_terms.append(en)
+            matched_cn.add(cn)
 
     if extra_terms:
         return f"{query} {' '.join(extra_terms)}"

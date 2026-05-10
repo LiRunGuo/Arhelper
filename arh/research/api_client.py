@@ -125,7 +125,7 @@ class AcademicAPIClient:
         last_error = None
         for attempt in range(1, self._max_retries + 1):
             try:
-                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                async with httpx.AsyncClient(timeout=self._timeout, follow_redirects=True) as client:
                     if method == "GET":
                         resp = await client.get(url, params=params, headers=default_headers)
                     else:

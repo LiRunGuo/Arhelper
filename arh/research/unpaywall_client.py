@@ -75,11 +75,17 @@ def get_unpaywall_client() -> UnpaywallClient:
     """获取 Unpaywall 客户端单例"""
     global _unpaywall_client
     if _unpaywall_client is None:
+        email = ""
         try:
             from arh.core.config import get_config
             config = get_config()
             email = config.crawler.unpaywall_email
         except Exception:
-            email = ""
+            pass
+        if not email:
+            import os
+            email = os.environ.get("ARH_UNPAYWALL_EMAIL", "")
+        if not email:
+            email = os.environ.get("UNPAYWALL_EMAIL", "")
         _unpaywall_client = UnpaywallClient(email=email)
     return _unpaywall_client

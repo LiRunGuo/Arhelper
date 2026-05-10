@@ -197,11 +197,17 @@ def get_openalex_client() -> OpenAlexClient:
     """获取 OpenAlex 客户端单例"""
     global _openalex_client
     if _openalex_client is None:
+        email = ""
         try:
             from arh.core.config import get_config
             config = get_config()
             email = config.crawler.openalex_email
         except Exception:
-            email = ""
+            pass
+        if not email:
+            import os
+            email = os.environ.get("ARH_OPENALEX_EMAIL", "")
+        if not email:
+            email = os.environ.get("OPENALEX_EMAIL", "")
         _openalex_client = OpenAlexClient(email=email)
     return _openalex_client

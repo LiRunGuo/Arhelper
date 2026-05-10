@@ -34,7 +34,9 @@ class CrossrefClient(AcademicAPIClient):
     async def get_work(self, doi: str) -> Optional[Dict[str, Any]]:
         """通过 DOI 获取作品元数据"""
         url = f"{self.base_url}/{doi}"
-        params = self._default_params()
+        params = {}
+        if self._email:
+            params["mailto"] = self._email
 
         data = await self.get(url, params=params)
         if not data:
@@ -70,7 +72,9 @@ class CrossrefClient(AcademicAPIClient):
     async def get_venue_info(self, issn: str) -> Optional[Dict[str, Any]]:
         """通过 ISSN 获取期刊/会议信息"""
         url = f"https://api.crossref.org/journals/{issn}"
-        params = self._default_params()
+        params = {}
+        if self._email:
+            params["mailto"] = self._email
 
         data = await self.get(url, params=params)
         if not data:
@@ -130,11 +134,17 @@ def get_crossref_client() -> CrossrefClient:
     """获取 Crossref 客户端单例"""
     global _crossref_client
     if _crossref_client is None:
+        email = ""
         try:
             from arh.core.config import get_config
             config = get_config()
             email = config.crawler.crossref_email
         except Exception:
-            email = ""
+            pass
+        if not email:
+            import os
+            email = os.environ.get("ARH_CROSSREF_EMAIL", "")
+        if not email:
+            email = os.environ.get("CROSSREF_EMAIL", "")
         _crossref_client = CrossrefClient(email=email)
     return _crossref_client
