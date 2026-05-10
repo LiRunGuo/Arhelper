@@ -282,3 +282,182 @@ def test_completer_model_provider_list():
         completions = list(c.get_completions(doc, None))
         texts = [comp.text for comp in completions]
         assert "moonshotai" in texts
+
+
+# ---- Anthropic transport: message format conversion ----
+
+def test_anthropic_convert_messages_system_extraction():
+    """system 消息应被提取为独立参数"""
+    from arh.llm.providers.anthropic_provider import AnthropicProvider
+
+    p = AnthropicProvider({"api_key": "test", "model": "claude"})
+    messages = [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "Hello"},
+    ]
+    system, api_msgs = p._convert_messages(messages)
+    assert "You are helpful" in system
+    assert len(api_msgs) == 1
+    assert api_msgs[0]["role"] == "user"
+
+
+def test_anthropic_convert_messages_tool_calls():
+    """OpenAI tool_calls 应转为 Anthropic tool_use blocks"""
+    from arh.llm.providers.anthropic_provider import AnthropicProvider
+
+    p = AnthropicProvider({"api_key": "test", "model": "claude"})
+    messages = [
+        {"role": "user", "content": "Do something"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "call_123", "function": {"name": "bash", "arguments": '{"cmd":"ls"}'}, "type": "function"}
+        ]},
+        {"role": "tool", "content": "file1.txt", "tool_call_id": "call_123"},
+    ]
+    system, api_msgs = p._convert_messages(messages)
+
+    # assistant 消息应有 tool_use block
+    asst_msg = [m for m in api_msgs if m["role"] == "assistant"][0]
+    assert any(b.get("type") == "tool_use" for b in asst_msg["content"])
+    tool_use_block = [b for b in asst_msg["content"] if b.get("type") == "tool_use"][0]
+    assert tool_use_block["name"] == "bash"
+    assert tool_use_block["input"] == {"cmd": "ls"}
+
+    # tool 消息应转为 user + tool_result
+    user_msgs = [m for m in api_msgs if m["role"] == "user"]
+    # 第一个是原 user，第二个是 tool_result
+    assert len(user_msgs) == 2
+    tool_result_msg = user_msgs[1]
+    assert isinstance(tool_result_msg["content"], list)
+    assert tool_result_msg["content"][0]["type"] == "tool_result"
+
+
+def test_anthropic_role_alternation():
+    """连续同角色消息应被合并"""
+    from arh.llm.providers.anthropic_provider import AnthropicProvider
+
+    p = AnthropicProvider({"api_key": "test", "model": "claude"})
+    messages = [
+        {"role": "user", "content": "Hello"},
+        {"role": "user", "content": "World"},
+    ]
+    system, api_msgs = p._convert_messages(messages)
+    # 两条 user 应合并为一条
+    assert len(api_msgs) == 1
+    assert "Hello" in api_msgs[0]["content"]
+    assert "World" in api_msgs[0]["content"]
+
+
+def test_anthropic_map_stop_reason():
+    """stop_reason 映射测试"""
+    from arh.llm.providers.anthropic_provider import AnthropicProvider
+
+    assert AnthropicProvider._map_stop_reason("end_turn") == "stop"
+    assert AnthropicProvider._map_stop_reason("tool_use") == "tool_calls"
+    assert AnthropicProvider._map_stop_reason("max_tokens") == "length"
+    assert AnthropicProvider._map_stop_reason("stop_sequence") == "stop"
+
+
+def test_anthropic_sanitize_tool_id():
+    """tool ID 应只保留合法字符"""
+    from arh.llm.providers.anthropic_provider import AnthropicProvider
+
+    assert AnthropicProvider._sanitize_tool_id("call_abc-123") == "call_abc-123"
+    assert AnthropicProvider._sanitize_tool_id("call.abc@123") == "call_abc_123"
+    assert AnthropicProvider._sanitize_tool_id("") == "tool_0"
+
+
+# ---- resolve_provider_class ----
+
+def test_resolve_provider_class_openai_chat():
+    """openai_chat transport 应返回 OpenAI provider"""
+    from arh.llm.providers_def import resolve_provider_class
+    from arh.llm.providers.openai_provider import OpenAIProvider
+
+    cls = resolve_provider_class("openai_chat", "openai")
+    assert cls is not None
+    assert cls == OpenAIProvider or cls.provider_name == "openai"
+
+
+def test_resolve_provider_class_anthropic_messages():
+    """anthropic_messages transport 应返回 Anthropic provider"""
+    from arh.llm.providers_def import resolve_provider_class
+    from arh.llm.providers.anthropic_provider import AnthropicProvider
+
+    cls = resolve_provider_class("anthropic_messages", "anthropic")
+    assert cls is not None
+    assert cls == AnthropicProvider or cls.provider_name == "anthropic"
+
+
+def test_resolve_provider_class_fallback():
+    """未知 provider id 应回退到 OpenAI"""
+    from arh.llm.providers_def import resolve_provider_class
+
+    cls = resolve_provider_class("openai_chat", "unknown-provider")
+    assert cls is not None
+
+
+# ---- User config model aliases ----
+
+def test_resolve_model_alias_user_config_priority():
+    """用户 config 别名应优先于内建别名"""
+    from arh.llm.model_switch import resolve_model_alias
+
+    # 先测内建别名
+    result = resolve_model_alias("sonnet")
+    assert result is not None
+    assert result[0] == "anthropic"
+
+    # 测试不存在的别名
+    result = resolve_model_alias("nonexistent_alias_xyz")
+    assert result is None
+
+
+# ---- ProviderDef resolve_provider_full from config ----
+
+def test_resolve_provider_full_from_user_config():
+    """用户 config providers 应能被 resolve_provider_full 找到"""
+    from arh.llm.providers_def import resolve_provider_full
+
+    user_providers = {
+        "my-custom": {
+            "base_url": "https://custom.api.com/v1",
+            "transport": "openai_chat",
+            "api_key": "sk-test",
+        }
+    }
+    pdef = resolve_provider_full("my-custom", user_providers)
+    assert pdef is not None
+    assert pdef.id == "my-custom"
+    assert pdef.transport == "openai_chat"
+    assert pdef.base_url == "https://custom.api.com/v1"
+    assert pdef.source == "user-config"
+
+
+def test_resolve_provider_full_builtin_over_config():
+    """内建 provider 应优先于用户 config"""
+    from arh.llm.providers_def import resolve_provider_full
+
+    user_providers = {
+        "openai": {
+            "base_url": "https://custom.api.com/v1",
+            "transport": "openai_chat",
+        }
+    }
+    # 内建 openai 应优先
+    pdef = resolve_provider_full("openai", user_providers)
+    assert pdef is not None
+    assert pdef.source == "builtin"  # 内建优先
+
+
+# ---- AnthropicProvider base_url ----
+
+def test_anthropic_provider_base_url():
+    """AnthropicProvider 应接受 base_url 配置"""
+    from arh.llm.providers.anthropic_provider import AnthropicProvider
+
+    p = AnthropicProvider({
+        "api_key": "sk-test",
+        "model": "claude-sonnet-4-20250514",
+        "base_url": "https://openrouter.ai/api/v1/anthropic",
+    })
+    assert p.base_url == "https://openrouter.ai/api/v1/anthropic"

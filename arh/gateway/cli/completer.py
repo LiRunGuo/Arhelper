@@ -188,82 +188,181 @@ class CommandCompleter(Completer):
             return
 
     def _complete_model_arg(self, rest: str):
-        """补全 /model 后面的参数。
+        """补全 /model 后面的参数（多源：别名 → models.dev → OpenRouter）
 
         用户输入示意：
-            /model ki|                → 补 kimi-k2.6 等
-            /model moonshotai/|       → 补所有 moonshotai/* 模型
-            /model list m|            → 补 provider（moonshotai / meta / minimax...）
+            /model so|               → 补 sonnet (alias)
+            /model ki|               → 补 kimi-k2 (alias) + kimi-k2.6 (OpenRouter)
+            /model anthropic/|       → 补所有 anthropic/* 模型
+            /model list m|            → 补 provider
         """
         # 拆子命令
         parts = rest.split()
         sub_is_list = (len(parts) >= 1 and parts[0].lower() in ("list", "ls"))
-        # 当前正在补的 word（可能是空字符串 = 用户刚敲完 空格）
+        # 当前正在补的 word
         word = parts[-1] if (parts and not rest.endswith(" ")) else ""
-
-        try:
-            from arh.llm.openrouter_catalog import (
-                search_models, list_providers,
-            )
-        except Exception:
-            return
 
         # /model list <provider>
         if sub_is_list and (len(parts) == 2 or (len(parts) == 1 and rest.endswith(" "))):
-            try:
-                provs = list_providers()
-            except Exception:
-                provs = []
-            wl = word.lower()
-            for p in provs:
-                if not wl or p.startswith(wl):
-                    yield Completion(
-                        p,
-                        start_position=-len(word),
-                        display=p,
-                        display_meta="provider",
-                    )
+            yield from self._complete_list_provider(word)
             return
 
-        # /model <model-id>
-        # （不在 list/search/refresh 子命令模式下就走模型 id 补全）
+        # /model <model-id> — 不在子命令模式下
         if parts and parts[0].lower() in ("list", "ls", "search", "refresh", "show"):
-            return  # 子命令后面不做模型补全（除了上面 list 的 provider）
+            return
 
         wl = word.lower().strip()
-        # 避免每次都拉全 369 个候选 —— 空 word 时最多返回 15 个热门
+        seen_keys = set()  # 去重
+
+        # ── 1. 模型别名（最高优先级） ──
         try:
-            picks = search_models(
-                wl, limit=15 if wl else 10, only_tools=True,
-            )
+            from arh.llm.providers_def import MODEL_ALIASES, get_user_model_aliases
+
+            # 用户 config 别名
+            user_aliases = get_user_model_aliases()
+            for alias, (prov, model, base_url) in user_aliases.items():
+                if wl and not alias.startswith(wl):
+                    continue
+                display_key = f"alias:{alias}"
+                if display_key in seen_keys:
+                    continue
+                seen_keys.add(display_key)
+                meta = f"→ {prov}/{model}"
+                if base_url:
+                    meta += f" @ {base_url}"
+                yield Completion(
+                    alias,
+                    start_position=-len(word),
+                    display=f"{alias} (alias)",
+                    display_meta=meta,
+                )
+
+            # 内建别名
+            for alias, (prov, model) in MODEL_ALIASES.items():
+                if wl and not alias.startswith(wl):
+                    continue
+                display_key = f"alias:{alias}"
+                if display_key in seen_keys:
+                    continue
+                seen_keys.add(display_key)
+                yield Completion(
+                    alias,
+                    start_position=-len(word),
+                    display=f"{alias} (alias)",
+                    display_meta=f"→ {prov}/{model}",
+                )
         except Exception:
-            picks = []
+            pass
 
-        # 排序：精确/前缀匹配优先
-        def _score(m):
-            lid = m.id.lower()
-            lshort = m.short_name.lower()
-            if not wl:
-                return 0
-            if lid == wl or lshort == wl:
-                return 0
-            if lid.startswith(wl) or lshort.startswith(wl):
-                return 1
-            return 2
-        picks.sort(key=_score)
+        # ── 2. provider/ 格式补全（如 /model anthropic/） ──
+        if "/" in wl and not wl.startswith("http"):
+            yield from self._complete_provider_slash(wl, word, seen_keys)
+            # provider/ 格式下不再搜全局模型
+            return
 
-        for m in picks:
-            ctx_k = (
-                f"{m.context_length // 1000}K"
-                if m.context_length else "?"
-            )
-            meta = f"ctx={ctx_k} · {m.format_cost()}"
-            yield Completion(
-                m.id,
-                start_position=-len(word),
-                display=m.id,
-                display_meta=meta,
-            )
+        # ── 3. OpenRouter 模型目录 ──
+        try:
+            from arh.llm.openrouter_catalog import search_models
+
+            picks = search_models(wl, limit=10, only_tools=True)
+            for m in picks:
+                key = f"or:{m.id}"
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                ctx_k = f"{m.context_length // 1000}K" if m.context_length else "?"
+                yield Completion(
+                    m.id,
+                    start_position=-len(word),
+                    display=m.id,
+                    display_meta=f"ctx={ctx_k} · {m.format_cost()}",
+                )
+        except Exception:
+            pass
+
+        # ── 4. models.dev 目录（补充） ──
+        if wl and len(seen_keys) < 15:
+            try:
+                from arh.llm.models_catalog import search_models as md_search
+
+                results = md_search(wl, limit=5)
+                for m in results:
+                    full_id = f"{m.provider}/{m.id}"
+                    key = f"md:{full_id}"
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    ctx_k = f"{m.context_length // 1000}K" if m.context_length else "?"
+                    tools = "T" if m.supports_tools else "-"
+                    vis = "V" if m.supports_vision else "-"
+                    yield Completion(
+                        full_id,
+                        start_position=-len(word),
+                        display=full_id,
+                        display_meta=f"[{tools}{vis}] ctx={ctx_k}",
+                    )
+            except Exception:
+                pass
+
+    def _complete_list_provider(self, word: str):
+        """补全 /model list <provider>"""
+        try:
+            from arh.llm.openrouter_catalog import list_providers
+            provs = list_providers()
+        except Exception:
+            provs = []
+
+        # 加入内建 provider（可能不在 OpenRouter 中）
+        try:
+            from arh.llm.providers_def import list_provider_ids, PROVIDER_ALIASES
+            builtin_ids = set(list_provider_ids())
+            # 也加入别名
+            alias_names = list(PROVIDER_ALIASES.keys())
+            all_names = sorted(set(list(provs) + list(builtin_ids) + alias_names))
+        except Exception:
+            all_names = sorted(provs)
+
+        wl = word.lower()
+        for p in all_names:
+            if not wl or p.startswith(wl):
+                yield Completion(
+                    p,
+                    start_position=-len(word),
+                    display=p,
+                    display_meta="provider",
+                )
+
+    def _complete_provider_slash(self, wl: str, word: str, seen_keys: set):
+        """补全 provider/ 格式（如 /model anthropic/ 列出 anthropic 的模型）"""
+        provider_part = wl.split("/", 1)[0]
+        model_prefix = wl.split("/", 1)[1] if "/" in wl else ""
+
+        try:
+            from arh.llm.models_catalog import list_provider_models, get_model_info
+
+            models = list_provider_models(provider_part, limit=15)
+            for m_id in models:
+                if model_prefix and not m_id.lower().startswith(model_prefix):
+                    continue
+                full_id = f"{provider_part}/{m_id}"
+                key = f"md:{full_id}"
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                # 尝试获取模型详情
+                meta = ""
+                info = get_model_info(provider_part, m_id)
+                if info:
+                    ctx_k = f"{info.context_length // 1000}K" if info.context_length else "?"
+                    meta = f"ctx={ctx_k}"
+                yield Completion(
+                    full_id,
+                    start_position=-len(word),
+                    display=full_id,
+                    display_meta=meta or "model",
+                )
+        except Exception:
+            pass
 
 
 class CommandAutoSuggest(AutoSuggest):

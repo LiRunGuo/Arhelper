@@ -384,6 +384,10 @@ def resolve_user_provider(
 ) -> Optional[ProviderDef]:
     """从用户 config.yaml 的 providers: 段解析 provider
 
+    支持两种格式：
+    1. 简单 dict（UserProviderConfig 格式）：带 api_key, base_url, transport 等
+    2. 旧格式：带 key_env, api, url 等（兼容）
+
     Args:
         name: provider 名
         user_config: config.yaml 的 providers: dict
@@ -398,19 +402,20 @@ def resolve_user_provider(
     if not isinstance(entry, dict):
         return None
 
-    display_name = entry.get("name", "") or name
-    api_url = (
-        entry.get("base_url", "")
-        or entry.get("api", "")
-        or entry.get("url", "")
-        or ""
-    )
-    key_env = entry.get("key_env", "") or ""
+    # 新格式字段（UserProviderConfig）
+    api_key = entry.get("api_key", "") or ""
+    api_url = entry.get("base_url", "") or entry.get("api", "") or entry.get("url", "") or ""
     transport = entry.get("transport", "openai_chat") or "openai_chat"
+    display_name = entry.get("name", "") or name
+    key_env = entry.get("key_env", "") or ""
 
     env_vars: List[str] = []
     if key_env:
         env_vars.append(key_env)
+
+    # api_key 中的 ${ENV_VAR} 在 config.py 的 substitute_env_vars 中已替换
+    # 如果 api_key 非空且不是 ${...} 形式，说明用户直接配置了 key
+    # 此时不需要 env var 查找
 
     return ProviderDef(
         id=name,
@@ -421,6 +426,7 @@ def resolve_user_provider(
         is_aggregator=False,
         auth_type="api_key",
         source="user-config",
+        doc=api_key[:4] + "..." if api_key and len(api_key) > 4 else "",
     )
 
 
@@ -434,7 +440,7 @@ def resolve_provider_full(
 
     Args:
         name: provider 名或别名
-        user_providers: config.yaml 的 providers: dict（可选）
+        user_providers: config.yaml 的 providers: dict（可选，默认从 get_config() 读取）
 
     Returns:
         ProviderDef 或 None
@@ -446,16 +452,27 @@ def resolve_provider_full(
     if builtin is not None:
         return builtin
 
-    # 2. 用户 config
-    if user_providers:
+    # 2. 用户 config（显式传入 或 从 get_config() 读取）
+    providers = user_providers
+    if providers is None:
+        try:
+            from arh.core.config import get_config
+            config = get_config()
+            providers = config.providers or {}
+        except Exception:
+            providers = {}
+
+    if providers:
         # 用归一化名
-        user_pdef = resolve_user_provider(canonical, user_providers)
+        user_pdef = resolve_user_provider(canonical, providers)
         if user_pdef is not None:
             return user_pdef
         # 用原始名（别名可能没命中）
-        user_pdef = resolve_user_provider(name.strip().lower(), user_providers)
-        if user_pdef is not None:
-            return user_pdef
+        original = name.strip().lower()
+        if original != canonical:
+            user_pdef = resolve_user_provider(original, providers)
+            if user_pdef is not None:
+                return user_pdef
 
     # 3. 未找到
     return None
@@ -628,6 +645,75 @@ def list_provider_ids() -> List[str]:
     return list(_BUILTIN_PROVIDERS.keys())
 
 
+def resolve_provider_class(transport: str, provider_id: str = "") -> Optional[type]:
+    """根据 transport 和 provider_id 选择对应的 BaseLLMProvider 子类
+
+    Args:
+        transport: 传输协议（openai_chat | anthropic_messages）
+        provider_id: provider id（可选，用于在 llm_registry 中查找已注册类）
+
+    Returns:
+        BaseLLMProvider 子类 或 None
+    """
+    from arh.llm.registry import llm_registry
+
+    if transport == "anthropic_messages":
+        # Anthropic 原生协议 → 使用 AnthropicProvider
+        cls = llm_registry.get("anthropic")
+        if cls is not None:
+            return cls
+        # 尝试动态导入
+        try:
+            from arh.llm.providers.anthropic_provider import AnthropicProvider
+            return AnthropicProvider
+        except ImportError:
+            pass
+
+    # openai_chat（默认）：先尝试在 registry 中按 provider_id 查找，
+    # 再回退到 OpenAI 兼容 provider
+    if provider_id:
+        cls = llm_registry.get(provider_id)
+        if cls is not None:
+            return cls
+
+    # 回退到 OpenAI provider
+    cls = llm_registry.get("openai")
+    if cls is not None:
+        return cls
+
+    try:
+        from arh.llm.providers.openai_provider import OpenAIProvider
+        return OpenAIProvider
+    except ImportError:
+        pass
+
+    return None
+
+
+def get_user_model_aliases() -> Dict[str, Tuple[str, str, str]]:
+    """从 config.yaml 的 model_aliases: 段读取用户定义的模型别名
+
+    Returns:
+        {alias: (provider, model, base_url)} dict
+        base_url 可能为空字符串
+    """
+    result: Dict[str, Tuple[str, str, str]] = {}
+    try:
+        from arh.core.config import get_config
+        config = get_config()
+        aliases = config.model_aliases or {}
+        for alias, entry in aliases.items():
+            if isinstance(entry, dict):
+                provider = entry.get("provider", "")
+                model = entry.get("model", "")
+                base_url = entry.get("base_url", "")
+                if provider and model:
+                    result[alias.strip().lower()] = (provider, model, base_url)
+    except Exception:
+        pass
+    return result
+
+
 __all__ = [
     "ProviderOverlay",
     "ProviderDef",
@@ -644,4 +730,6 @@ __all__ = [
     "build_provider_config",
     "list_builtin_providers",
     "list_provider_ids",
+    "resolve_provider_class",
+    "get_user_model_aliases",
 ]

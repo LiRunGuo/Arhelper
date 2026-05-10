@@ -253,6 +253,23 @@ class MemoryConfig(BaseModel):
     extract_interval_turns: int = Field(default=10, description="每 N 轮对话提取一次记忆")
 
 
+class UserProviderConfig(BaseModel):
+    """用户自定义 provider 配置（config.yaml providers: 段）"""
+    api_key: str = Field(default="", description="API 密钥（支持 ${ENV_VAR} 替换）")
+    base_url: str = Field(default="", description="API 地址")
+    transport: str = Field(default="openai_chat", description="传输协议：openai_chat | anthropic_messages")
+    name: str = Field(default="", description="显示名称（可选）")
+    key_env: str = Field(default="", description="API Key 对应的环境变量名（可选）")
+
+
+class ModelAliasConfig(BaseModel):
+    """模型别名配置（config.yaml model_aliases: 段）"""
+    provider: str = Field(description="Provider id")
+    model: str = Field(description="模型名称")
+    base_url: str = Field(default="", description="自定义 API 地址（可选，覆盖 provider 默认值）")
+    api_key: str = Field(default="", description="API 密钥（可选，覆盖 provider 默认值）")
+
+
 class InteractionConfig(BaseModel):
     """交互系统配置"""
     wake_prefix: List[str] = Field(default=["/"], description="唤醒前缀列表")
@@ -284,6 +301,8 @@ class ARHConfig(BaseModel):
     plugin: PluginConfig = Field(default_factory=PluginConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     interaction: InteractionConfig = Field(default_factory=InteractionConfig)
+    providers: Dict[str, Any] = Field(default_factory=dict, description="自定义 provider 配置")
+    model_aliases: Dict[str, Any] = Field(default_factory=dict, description="模型别名")
 
     @classmethod
     def from_yaml(cls, config_path: str = "config.yaml") -> "ARHConfig":

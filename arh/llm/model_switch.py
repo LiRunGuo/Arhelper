@@ -101,18 +101,29 @@ def parse_model_flags(raw_args: str) -> Tuple[str, str, str, str, bool]:
 def resolve_model_alias(target: str) -> Optional[Tuple[str, str]]:
     """解析模型别名
 
+    优先级：用户 config model_aliases: → 内建 MODEL_ALIASES
+
     Args:
         target: 用户输入的模型名（如 "sonnet"）
 
     Returns:
         (provider_id, model_id) 或 None
     """
-    from arh.llm.providers_def import MODEL_ALIASES
+    from arh.llm.providers_def import MODEL_ALIASES, get_user_model_aliases
 
     key = target.strip().lower()
+
+    # 1. 用户 config 别名（优先级高）
+    user_aliases = get_user_model_aliases()
+    user_entry = user_aliases.get(key)
+    if user_entry is not None:
+        return (user_entry[0], user_entry[1])
+
+    # 2. 内建别名
     alias = MODEL_ALIASES.get(key)
     if alias is not None:
         return alias
+
     return None
 
 
@@ -173,6 +184,8 @@ async def switch_model(
         normalize_model_for_provider,
         normalize_provider,
         build_provider_config,
+        resolve_provider_class,
+        get_user_model_aliases,
         _BUILTIN_PROVIDERS,
     )
     from arh.llm.runtime_override import get_runtime_override
@@ -190,9 +203,10 @@ async def switch_model(
     resolved_alias = ""
     new_model = target.strip()
     new_provider = provider.strip()
+    alias_base_url = ""  # 用户 config 别名可能携带 base_url
 
     # ================================================================
-    # 1. 解析 target：检查 MODEL_ALIASES
+    # 1. 解析 target：检查 model_aliases（用户 config → 内建）
     # ================================================================
     model_alias_result = resolve_model_alias(new_model)
     if model_alias_result is not None:
@@ -201,6 +215,13 @@ async def switch_model(
         new_model = alias_model
         if not new_provider:
             new_provider = alias_provider
+
+        # 检查用户 config 别名是否携带 base_url
+        user_aliases = get_user_model_aliases()
+        user_entry = user_aliases.get(resolved_alias.lower())
+        if user_entry is not None and len(user_entry) >= 3 and user_entry[2]:
+            alias_base_url = user_entry[2]
+
         logger.info(
             f"[ModelSwitch] 别名解析: {resolved_alias} -> "
             f"{alias_provider}/{alias_model}"
@@ -248,9 +269,12 @@ async def switch_model(
     resolved_key = resolve_api_key(pdef, api_key)
 
     # ================================================================
-    # 6. 解析 base_url：显式 → provider 默认 → env var
+    # 6. 解析 base_url：显式 → 别名携带 → provider 默认 → env var
     # ================================================================
-    resolved_base = resolve_base_url(pdef, base_url)
+    # 别名携带的 base_url（如用户 config 中 local → ollama + base_url）优先级
+    # 低于显式 --base-url，高于 provider 默认
+    effective_base_url = base_url or alias_base_url
+    resolved_base = resolve_base_url(pdef, effective_base_url)
 
     # ================================================================
     # 7. 模型名归一化
@@ -314,17 +338,8 @@ async def switch_model(
                 base_url=resolved_base,
             )
 
-            # 根据 transport 选择 provider 类
-            from arh.llm.registry import llm_registry
-
-            if pdef.transport == "anthropic_messages":
-                provider_cls = llm_registry.get("anthropic")
-            else:
-                # openai_chat transport 用 OpenAI 兼容 provider
-                # 优先用 provider id 查找，回退到 openai
-                provider_cls = llm_registry.get(pdef.id)
-                if provider_cls is None:
-                    provider_cls = llm_registry.get("openai")
+            # 根据 transport + provider_id 选择 provider 类
+            provider_cls = resolve_provider_class(pdef.transport, pdef.id)
 
             if provider_cls is not None:
                 new_provider_instance = provider_cls(provider_config)
@@ -333,7 +348,8 @@ async def switch_model(
                     runtime.swap_provider(new_provider_instance, pdef.id, norm_model)
                     logger.info(
                         f"[ModelSwitch] 已注入新 provider: "
-                        f"{pdef.id}/{norm_model}"
+                        f"{pdef.id}/{norm_model} (transport={pdef.transport}, "
+                        f"class={provider_cls.__name__})"
                     )
             else:
                 logger.warning(

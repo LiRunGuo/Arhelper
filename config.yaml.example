@@ -102,6 +102,33 @@ plugin:
   disabled: []
   extra_dirs: []
 
+# 自定义 provider 配置（覆盖/扩展内置 provider 列表）
+# 键名为 provider id，可被 /model 命令直接使用
+# providers:
+#   my-deepseek:
+#     api_key: "${DEEPSEEK_API_KEY}"     # 支持 ${ENV_VAR} 替换
+#     base_url: "https://api.deepseek.com/v1"
+#     transport: "openai_chat"            # openai_chat | anthropic_messages
+#   my-claude:
+#     api_key: "${ANTHROPIC_API_KEY}"
+#     base_url: "https://api.anthropic.com"
+#     transport: "anthropic_messages"
+providers: {}
+
+# 模型别名（/model <alias> 快速切换）
+# 内置别名: sonnet, opus, haiku, gpt4o, gpt4.1, o3, o4-mini,
+#           deepseek-r1, deepseek-v3, qwen-max, glm-4, kimi-k2 等
+# 此处定义的别名优先级高于内置别名
+# model_aliases:
+#   ds:
+#     provider: "deepseek"
+#     model: "deepseek-chat"
+#   local:
+#     provider: "ollama"
+#     model: "llama3"
+#     base_url: "http://localhost:11434/v1"
+model_aliases: {}
+
 # 记忆系统配置（参考 Claude Code）
 memory:
   dir: "data/memory"
