@@ -51,7 +51,7 @@ class FindCodeTool(BaseTool):
         }
 
     def get_timeout(self) -> float:
-        return 30.0
+        return 45.0
 
     def get_display_summary(self) -> str:
         return "查找论文代码和基准测试"
@@ -70,25 +70,33 @@ class FindCodeTool(BaseTool):
         except ImportError:
             return ToolResult.internal_error("httpx 未安装，PapersWithCode 客户端不可用")
 
-        # 尝试先按 paper_id 精确获取，失败则搜索
+        # PWC API 的 paper_id 不是 Arxiv ID，而是内部 slug，
+        # 所以直接用 arxiv ID 调 get_paper 会 404。策略：先搜索再获取。
         paper = None
         code_results = []
         benchmark_results = []
 
-        try:
-            # 尝试直接获取论文（paper_id 可能是 Arxiv ID）
-            paper = await pwc.get_paper(paper_id)
-        except Exception:
-            paper = None
-
-        if not paper:
-            # 搜索论文
+        # 从 Arxiv ID 提取标题关键词用于搜索
+        import re
+        search_query = paper_id
+        # 如果是纯 arxiv ID，通过 S2 获取标题后再搜 PWC
+        if re.match(r'\d{4}\.\d{4,5}(?:v\d+)?$', paper_id.strip()):
             try:
-                search_results = await pwc.search(query=paper_id, limit=1)
-                if search_results:
-                    paper = search_results[0]
-            except Exception as e:
-                logger.debug(f"PWC 搜索失败: {e}")
+                from arh.research.s2_client import get_s2_client
+                s2 = get_s2_client()
+                s2_paper = await s2.get_paper(f"ARXIV:{paper_id}", fields="title")
+                if s2_paper and s2_paper.get("title"):
+                    search_query = s2_paper["title"]
+            except Exception:
+                pass
+
+        # 搜索论文（PWC 使用标题搜索，不是 ID）
+        try:
+            search_results = await pwc.search(query=search_query, limit=1)
+            if search_results:
+                paper = search_results[0]
+        except Exception as e:
+            logger.debug(f"PWC 搜索失败: {e}")
 
         if not paper:
             return ToolResult.ok(f"未找到论文「{paper_id}」的相关代码或基准测试。")

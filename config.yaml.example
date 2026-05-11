@@ -13,30 +13,43 @@ llm:
   model: "gpt-3.5-turbo"
   temperature: 0.7
   max_tokens: 2048
-  # LLM 故障转移（参考 OpenClaw）
+  # 流式 + 超时（参考 OpenHarness）
+  stream: true              # 启用 stream=True，避免长响应撞硬 deadline
+  first_chunk_timeout: 60   # 从发请求到首个 chunk 到达的最大等待秒数
+  idle_timeout: 45          # 相邻两个 chunk 之间的最大空闲秒数
+  hard_deadline: 600        # 整个请求的绝对硬上限（10 分钟）
+  connect_timeout: 15       # httpx 连接超时
+  # LLM 故障转移（参考 OpenClaw + hermes-agent）
+  # 当 rate_limit / overloaded / server_error / context_overflow 且重试耗尽时，
+  # 自动切换到 fallback_models 列表中的下一个候选
   fallback:
-    enabled: false
-    fallback_models: []  # 如 ["openai/gpt-4", "qwen/qwen-plus"]
+    enabled: true
+    fallback_models: []
+      # 示例（按自己可用的 provider 填）：
+      # - "openai/gpt-4o"
+      # - "openai/moonshotai/kimi-k2"
+      # - "ollama/llama3"
     cooldown_seconds: 300
   # LLM 安全配置
   security:
     max_context_tokens: 128000
     auto_compact_threshold: 100000
-    compress_threshold_ratio: 0.8  # 上下文占比超此值时触发压缩
-    protect_last_n: 4              # 压缩时保留最近 N 轮对话
     max_output_tokens: 4096
 
 # 爬虫配置
 crawler:
+  semantic_scholar_api_key: ""    # 留空=无 key（速率较低但仍可用）；申请: semanticscholar.org/product/api
+  unpaywall_email: "you@example.com"      # 必需
+  crossref_email: "you@example.com"       # 推荐
+  openalex_email: "you@example.com"       # 可选，进入 polite pool
   enabled_platforms:
     - "arxiv"
     - "huggingface"
     - "github"
-    # - "openreview"
+    - "openreview"
   arxiv_frequency: "daily"
   huggingface_frequency: "daily"
   github_frequency: "hourly"
-  openreview_frequency: "weekly"
   keywords:
     - "大语言模型"
     - "计算机视觉"
@@ -48,7 +61,7 @@ crawler:
 gateway:
   enabled_channels:
     - "cli"
-    # - "telegram"
+    # - "telegram"   # 启用 Telegram：1) 取消注释 2) 配置下方 telegram.token
     # - "feishu"
     # - "wechat"
   host: "127.0.0.1"
@@ -62,11 +75,16 @@ gateway:
     bind_mode: "loopback"  # loopback / lan / auto
 
 # Telegram 通道配置
-telegram:
-  token: ""
-  allowed_users: []
-  group_require_mention: true
-  api_base_url: "https://api.telegram.org"
+# 启用方式：
+#   1. 在 enabled_channels 加 "telegram"（即上方 gateway.enabled_channels）
+#   2. 设置 token（建议用环境变量 TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}）
+#   3. 安装依赖：pip install python-telegram-bot
+#   4. 重启 ARH 即可
+# telegram:
+#   token: "8786471894:AAFUh5zv433Cbz36BJkNbIQuMZhUgfvoy-w"                 # Bot Token（从 @BotFather 获取）
+#   allowed_users: []         # 允许的 Telegram user_id 列表（空=所有人）
+#   group_require_mention: true   # 群里需要 @bot 才响应
+#   api_base_url: "https://api.telegram.org"  # 国内可换 https://tg.example.com
 
 # 飞书通道配置
 feishu:
@@ -101,33 +119,6 @@ plugin:
     - "daily_push"
   disabled: []
   extra_dirs: []
-
-# 自定义 provider 配置（覆盖/扩展内置 provider 列表）
-# 键名为 provider id，可被 /model 命令直接使用
-# providers:
-#   my-deepseek:
-#     api_key: "${DEEPSEEK_API_KEY}"     # 支持 ${ENV_VAR} 替换
-#     base_url: "https://api.deepseek.com/v1"
-#     transport: "openai_chat"            # openai_chat | anthropic_messages
-#   my-claude:
-#     api_key: "${ANTHROPIC_API_KEY}"
-#     base_url: "https://api.anthropic.com"
-#     transport: "anthropic_messages"
-providers: {}
-
-# 模型别名（/model <alias> 快速切换）
-# 内置别名: sonnet, opus, haiku, gpt4o, gpt4.1, o3, o4-mini,
-#           deepseek-r1, deepseek-v3, qwen-max, glm-4, kimi-k2 等
-# 此处定义的别名优先级高于内置别名
-# model_aliases:
-#   ds:
-#     provider: "deepseek"
-#     model: "deepseek-chat"
-#   local:
-#     provider: "ollama"
-#     model: "llama3"
-#     base_url: "http://localhost:11434/v1"
-model_aliases: {}
 
 # 记忆系统配置（参考 Claude Code）
 memory:

@@ -12,7 +12,7 @@ Semantic Scholar API 客户端
 import re
 from typing import Any, Dict, List, Optional
 
-from arh.research.api_client import AcademicAPIClient
+from arh.research.api_client import AcademicAPIClient, APIRequestError
 from arh.core.logger import get_logger
 
 logger = get_logger(__name__)
@@ -30,7 +30,13 @@ class SemanticScholarClient(AcademicAPIClient):
     source_name = "semanticscholar"
     base_url = "https://api.semanticscholar.org/graph/v1"
 
+    # 常见占位符 API key，不应发送给 S2
+    _PLACEHOLDER_KEYS = {"your-key", "xxx", "placeholder", "changeme", "test"}
+
     def __init__(self, api_key: str = "", **kwargs):
+        # 过滤占位符 key，避免 403
+        if api_key and api_key.lower().strip() in self._PLACEHOLDER_KEYS:
+            api_key = ""
         # 无 Key 时更保守（3s），避免频繁 429；有 Key 时 0.1s
         super().__init__(rate_limit=3.0 if not api_key else 0.1, **kwargs)
         self._api_key = api_key
@@ -128,8 +134,8 @@ class SemanticScholarClient(AcademicAPIClient):
         params = {"fields": fields}
 
         data = await self.get(url, params=params, headers=self._default_headers())
-        if not data:
-            return None
+        if data is None:
+            raise APIRequestError("semanticscholar", 0, "论文详情请求失败，可能是 API 不可用或 API key 无效")
         return self._normalize_paper(data)
 
     async def get_citations(
@@ -146,8 +152,8 @@ class SemanticScholarClient(AcademicAPIClient):
         }
 
         data = await self.get(url, params=params, headers=self._default_headers())
-        if not data:
-            return []
+        if data is None:
+            raise APIRequestError("semanticscholar", 0, "引用数据请求失败，可能是 API 不可用或 API key 无效")
 
         citations = data.get("data", [])
         results = []
@@ -171,8 +177,8 @@ class SemanticScholarClient(AcademicAPIClient):
         }
 
         data = await self.get(url, params=params, headers=self._default_headers())
-        if not data:
-            return []
+        if data is None:
+            raise APIRequestError("semanticscholar", 0, "参考文献数据请求失败，可能是 API 不可用或 API key 无效")
 
         references = data.get("data", [])
         results = []
@@ -194,8 +200,8 @@ class SemanticScholarClient(AcademicAPIClient):
         }
 
         data = await self.get(url, params=params, headers=self._default_headers())
-        if not data:
-            return []
+        if data is None:
+            raise APIRequestError("semanticscholar", 0, "推荐论文请求失败，可能是 API 不可用或 API key 无效")
 
         papers = data.get("data", [])
         return [self._normalize_paper(p) for p in papers if p.get("paperId")]

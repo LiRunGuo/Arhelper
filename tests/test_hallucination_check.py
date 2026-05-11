@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 
-_RUNTIME_SRC = Path("/nfsdata-117/lrg/Arhelper/arh/runtime/agent_runtime.py").read_text()
-_PROMPT_SRC = Path("/nfsdata-117/lrg/Arhelper/arh/llm/prompt.py").read_text()
+_RUNTIME_SRC = (Path(__file__).resolve().parent.parent / "arh" / "runtime" / "agent_runtime.py").read_text()
+_PROMPT_SRC = (Path(__file__).resolve().parent.parent / "arh" / "llm" / "prompt.py").read_text()
 
 
 def test_hallucination_keywords_present():

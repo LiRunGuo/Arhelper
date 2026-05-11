@@ -73,30 +73,37 @@ class FindSimilarTool(BaseTool):
             source_title = source_paper.get("title", "") if source_paper else paper_id
 
             similar = await s2.get_recommendations(resolved_id, limit=limit)
-            if not similar:
-                return ToolResult.ok(f"未找到与「{source_title}」相似的论文。")
-
-            formatted = []
-            for i, s in enumerate(similar, 1):
-                entry = {
-                    "index": i,
-                    "title": s.get("title", "无标题"),
-                    "url": s.get("url", ""),
-                    "year": s.get("year"),
-                    "citation_count": s.get("citation_count", 0),
-                    "venue": s.get("venue", ""),
-                    "tldr": s.get("tldr", ""),
-                    "s2_id": s.get("s2_id", ""),
-                }
-                formatted.append(entry)
-
-            return ToolResult.ok(
-                output=f"找到 {len(similar)} 篇与「{source_title}」相似的论文",
-                data={"paper_id": paper_id, "source_title": source_title, "count": len(similar), "similar": formatted},
-            )
         except Exception as e:
+            from arh.research.api_client import APIRequestError
+            if isinstance(e, APIRequestError):
+                return ToolResult.internal_error(
+                    f"Semantic Scholar API 请求失败: {e.message}。"
+                    f"请检查 config.yaml 中的 semantic_scholar_api_key 配置，或稍后重试。"
+                )
             logger.error(f"相似论文查找失败: {e}", exc_info=True)
             return ToolResult.internal_error(str(e))
+
+        if not similar:
+            return ToolResult.ok(f"未找到与「{source_title}」相似的论文。")
+
+        formatted = []
+        for i, s in enumerate(similar, 1):
+            entry = {
+                "index": i,
+                "title": s.get("title", "无标题"),
+                "url": s.get("url", ""),
+                "year": s.get("year"),
+                "citation_count": s.get("citation_count", 0),
+                "venue": s.get("venue", ""),
+                "tldr": s.get("tldr", ""),
+                "s2_id": s.get("s2_id", ""),
+            }
+            formatted.append(entry)
+
+        return ToolResult.ok(
+            output=f"找到 {len(similar)} 篇与「{source_title}」相似的论文",
+            data={"paper_id": paper_id, "source_title": source_title, "count": len(similar), "similar": formatted},
+        )
 
     @staticmethod
     async def _resolve_paper_id(paper_id: str, s2_client) -> str:

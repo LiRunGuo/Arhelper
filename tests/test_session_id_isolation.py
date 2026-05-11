@@ -70,7 +70,9 @@ async def test_normalized_message_uses_dynamic_chat_id():
 
     # 验证：源代码中两处 normalize_message 的 chat_id 都用 self._cli_chat_id
     from pathlib import Path
-    src = Path("/nfsdata-117/lrg/Arhelper/arh/gateway/cli/adapter.py").read_text()
+    _ROOT = Path(__file__).resolve().parent.parent
+
+    src = (_ROOT / "arh" / "gateway" / "cli" / "adapter.py").read_text()
     # 不应再出现写死的 "chat_id": "cli_session"
     assert '"chat_id": "cli_session"' not in src
     # 应有 self._cli_chat_id 引用
@@ -92,7 +94,8 @@ def test_cli_resume_arg_in_parser():
 def test_active_tasks_has_ttl_filter():
     """ActiveTasks 注入应有 24h TTL 过滤"""
     from pathlib import Path
-    src = Path("/nfsdata-117/lrg/Arhelper/arh/runtime/agent_runtime.py").read_text()
+    _ROOT = Path(__file__).resolve().parent.parent
+    src = (_ROOT / "arh" / "runtime" / "agent_runtime.py").read_text()
     # 关键字段都得在
     assert "_ttl_seconds" in src or "24 * 3600" in src
     assert "stale_count" in src or "过期任务" in src
@@ -101,7 +104,8 @@ def test_active_tasks_has_ttl_filter():
 def test_welcome_uses_real_chat_id_not_datetime_now():
     """欢迎屏的 Session 标签必须用真实 chat_id，不能用 datetime.now()"""
     from pathlib import Path
-    src = Path("/nfsdata-117/lrg/Arhelper/arh/gateway/cli/adapter.py").read_text()
+    _ROOT = Path(__file__).resolve().parent.parent
+    src = (_ROOT / "arh" / "gateway" / "cli" / "adapter.py").read_text()
     # 旧的伪 sess_id 写法应已删除
     assert "sess_id = f\"{datetime.now().strftime" not in src
     # 应改用 self._cli_chat_id

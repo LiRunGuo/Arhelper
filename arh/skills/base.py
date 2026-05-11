@@ -37,17 +37,21 @@ class Skill:
     def render_prompt(self, params: Dict[str, Any]) -> str:
         """把参数插值到 prompt 模板
 
+        使用安全的逐参数替换，避免 str.format() 与 Markdown 中的
+        花括号冲突（如 Python 代码示例 {key: value}）。
+
         Args:
             params: 运行时参数字典
 
         Returns:
             渲染后的 prompt
         """
-        try:
-            return self.prompt_template.format(**params)
-        except KeyError as e:
-            # 缺少参数时保留原字面量
-            return self.prompt_template.replace("{" + str(e).strip("'") + "}", f"[缺少参数 {e}]")
+        result = self.prompt_template
+        for key, value in params.items():
+            placeholder = "{" + key + "}"
+            if placeholder in result:
+                result = result.replace(placeholder, str(value))
+        return result
 
     def validate_params(self, params: Dict[str, Any]) -> Optional[str]:
         """检查必填参数

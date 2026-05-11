@@ -145,6 +145,7 @@ class AgentLoop:
             StreamEvent 子类
         """
         max_turns = max_turns or self.max_turns
+        max_tool_calls = max_turns * 3  # 硬上限：总工具调用次数不超过 max_turns * 3
 
         # 构建消息列表
         working_messages = list(messages)
@@ -349,6 +350,26 @@ class AgentLoop:
             # 有工具调用 → 执行工具（流式）
             tool_calls_in_turn = len(llm_response.tool_calls)
             total_tool_calls += tool_calls_in_turn
+
+            # 硬上限：总工具调用次数
+            if total_tool_calls > max_tool_calls:
+                logger.warning(f"Agent Loop 达到最大工具调用次数 {max_tool_calls}，强制结束")
+                # 把这次工具调用转为文本回复
+                tool_names = [tc.name for tc in llm_response.tool_calls]
+                final_content = (
+                    f"已达到最大工具调用次数限制 ({max_tool_calls} 次)。"
+                    f"本想调用的工具: {', '.join(tool_names)}"
+                )
+                yield TextComplete(text=final_content, is_final=True)
+                self._last_messages = working_messages
+                yield StreamEnd(
+                    total_turns=total_turns,
+                    total_tool_calls=total_tool_calls,
+                    total_tokens=total_tokens,
+                    success=False,
+                )
+                return
+
             logger.info(f"LLM 请求调用 {tool_calls_in_turn} 个工具")
 
             tool_results: Dict[str, ToolResult] = {}
@@ -384,7 +405,7 @@ class AgentLoop:
             total_turns=total_turns,
             total_tool_calls=total_tool_calls,
             total_tokens=total_tokens,
-            success=True,
+            success=False,
         )
 
     async def _execute_tools(self, tool_calls: List[ToolCall]) -> List[ToolResult]:

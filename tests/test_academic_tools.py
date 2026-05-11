@@ -607,10 +607,10 @@ class TestCheckDeadlinesTool:
         assert _parse_deadline("not-a-date") is None
 
     def test_field_aliases(self):
-        from arh.tools.check_deadlines import _FIELD_ALIASES
-        assert "ai" in _FIELD_ALIASES
-        assert _FIELD_ALIASES["computer vision"] == ["cv"]
-        assert _FIELD_ALIASES["nlp"] == ["nlp"]
+        from arh.tools.check_deadlines import _FIELD_DIRS
+        assert "ai" in _FIELD_DIRS
+        assert _FIELD_DIRS["computer vision"] == "CV"
+        assert _FIELD_DIRS["nlp"] == "NLP"
 
     @pytest.mark.asyncio
     async def test_execute_network_error(self):

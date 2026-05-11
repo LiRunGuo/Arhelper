@@ -13,9 +13,9 @@ import pytest
 def test_segment_skips_cd_and_cleanup_rm():
     from arh.runtime.allow_rules import _meaningful_segment
     cmd = (
-        "cd /nfsdata-117/lrg/Arhelper/test_cases/test_project3 "
+        "cd /tmp/test_project3 "
         "&& rm -rf config/__pycache__ __pycache__ tests/__pycache__ "
-        "&& /nfsdata-117/lrg/Arhelper/.venv/bin/python -m pytest tests/ -v"
+        "&& /tmp/.venv/bin/python -m pytest tests/ -v"
     )
     seg = _meaningful_segment(cmd)
     assert "python -m pytest" in seg

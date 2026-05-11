@@ -18,6 +18,15 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 
+class APIRequestError(Exception):
+    """API 请求失败（非 404），调用方可区分「没有数据」和「请求出错」"""
+    def __init__(self, source: str, status_code: int = 0, message: str = ""):
+        self.source = source
+        self.status_code = status_code
+        self.message = message
+        super().__init__(f"[{source}] HTTP {status_code}: {message}" if status_code else f"[{source}] {message}")
+
+
 class AsyncRateLimiter:
     """异步速率限制器 — 控制两次请求之间的最小间隔"""
 
@@ -151,6 +160,14 @@ class AcademicAPIClient:
                         continue
 
                     if resp.status_code == 404:
+                        return None
+
+                    # 403 通常是 API key 无效，记录明确错误
+                    if resp.status_code == 403:
+                        logger.error(
+                            f"[{self.source_name}] HTTP 403 Forbidden — API key 可能无效或缺失。"
+                            f"请检查 config.yaml 中的 {self.source_name}_api_key 配置。"
+                        )
                         return None
 
                     resp.raise_for_status()

@@ -71,29 +71,36 @@ class FindReferencesTool(BaseTool):
 
         try:
             references = await s2.get_references(resolved_id, limit=limit)
-            if not references:
-                return ToolResult.ok(f"未找到该论文的参考文献。可能是论文 ID 无效。")
-
-            formatted = []
-            for i, r in enumerate(references, 1):
-                entry = {
-                    "index": i,
-                    "title": r.get("title", "无标题"),
-                    "url": r.get("url", ""),
-                    "year": r.get("year"),
-                    "citation_count": r.get("citation_count", 0),
-                    "venue": r.get("venue", ""),
-                    "s2_id": r.get("s2_id", ""),
-                }
-                formatted.append(entry)
-
-            return ToolResult.ok(
-                output=f"该论文引用了 {len(references)} 篇参考文献",
-                data={"paper_id": paper_id, "count": len(references), "references": formatted},
-            )
         except Exception as e:
+            from arh.research.api_client import APIRequestError
+            if isinstance(e, APIRequestError):
+                return ToolResult.internal_error(
+                    f"Semantic Scholar API 请求失败: {e.message}。"
+                    f"请检查 config.yaml 中的 semantic_scholar_api_key 配置，或稍后重试。"
+                )
             logger.error(f"参考文献查找失败: {e}", exc_info=True)
             return ToolResult.internal_error(str(e))
+
+        if not references:
+            return ToolResult.ok(f"未找到该论文的参考文献。可能是论文 ID 无效。")
+
+        formatted = []
+        for i, r in enumerate(references, 1):
+            entry = {
+                "index": i,
+                "title": r.get("title", "无标题"),
+                "url": r.get("url", ""),
+                "year": r.get("year"),
+                "citation_count": r.get("citation_count", 0),
+                "venue": r.get("venue", ""),
+                "s2_id": r.get("s2_id", ""),
+            }
+            formatted.append(entry)
+
+        return ToolResult.ok(
+            output=f"该论文引用了 {len(references)} 篇参考文献",
+            data={"paper_id": paper_id, "count": len(references), "references": formatted},
+        )
 
     @staticmethod
     async def _resolve_paper_id(paper_id: str, s2_client) -> str:

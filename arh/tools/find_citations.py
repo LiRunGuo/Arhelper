@@ -71,8 +71,18 @@ class FindCitationsTool(BaseTool):
 
         try:
             citations = await s2.get_citations(resolved_id, limit=limit)
-            if not citations:
-                return ToolResult.ok(f"未找到引用该论文的论文。可能是论文 ID 无效或该论文尚未被引用。")
+        except Exception as e:
+            from arh.research.api_client import APIRequestError
+            if isinstance(e, APIRequestError):
+                return ToolResult.internal_error(
+                    f"Semantic Scholar API 请求失败: {e.message}。"
+                    f"请检查 config.yaml 中的 semantic_scholar_api_key 配置，或稍后重试。"
+                )
+            logger.error(f"引用查找失败: {e}", exc_info=True)
+            return ToolResult.internal_error(str(e))
+
+        if not citations:
+            return ToolResult.ok(f"未找到引用该论文的论文。可能是论文 ID 无效或该论文尚未被引用。")
 
             formatted = []
             for i, c in enumerate(citations, 1):
@@ -91,9 +101,6 @@ class FindCitationsTool(BaseTool):
                 output=f"找到 {len(citations)} 篇引用该论文的论文",
                 data={"paper_id": paper_id, "count": len(citations), "citations": formatted},
             )
-        except Exception as e:
-            logger.error(f"引用查找失败: {e}", exc_info=True)
-            return ToolResult.internal_error(str(e))
 
     @staticmethod
     async def _resolve_paper_id(paper_id: str, s2_client) -> str:

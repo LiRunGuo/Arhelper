@@ -1,6 +1,6 @@
 [project]
 name = "arh"
-version = "0.1.0-alpha"
+version = "0.2.0-alpha"
 description = "AI Research Helper - 人工智能方向科研辅助开源工具"
 readme = "README.md"
 license = {text = "MIT"}

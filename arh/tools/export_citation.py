@@ -72,9 +72,13 @@ class ExportCitationTool(BaseTool):
         if fmt not in _FORMAT_MAP:
             return ToolResult.input_error(f"不支持的格式: {fmt}，可选: bibtex, ris, apa, mla")
 
-        # 提取 DOI
+        # 提取 DOI 和 Arxiv ID
         doi = self._extract_doi(paper_id)
         arxiv_id = self._extract_arxiv_id(paper_id)
+
+        # 如果没有 DOI 但有 Arxiv ID，构造 Arxiv DOI（Crossref 可识别）
+        if not doi and arxiv_id:
+            doi = f"10.48550/arXiv.{arxiv_id}"
 
         # 1. 优先通过 Crossref Content Negotiation（需 DOI）
         if doi:
@@ -112,10 +116,10 @@ class ExportCitationTool(BaseTool):
         return ""
 
     async def _build_from_metadata(self, doi: str, arxiv_id: str, fmt: str) -> str:
-        """从 S2/OpenAlex 元数据本地组装引用格式"""
+        """从 S2/OpenAlex/Arxiv 元数据本地组装引用格式"""
         meta = {}
 
-        # S2 获取元数据
+        # 1. 尝试 S2
         try:
             from arh.research.s2_client import get_s2_client
             s2 = get_s2_client()
@@ -130,6 +134,58 @@ class ExportCitationTool(BaseTool):
                     meta["authors"] = [a.get("name", "") for a in authors if isinstance(a, dict)]
         except Exception:
             pass
+
+        # 2. S2 失败则尝试 OpenAlex
+        if not meta.get("title"):
+            try:
+                from arh.research.openalex_client import get_openalex_client
+                oa = get_openalex_client()
+                # 用 Arxiv ID 精确筛选
+                if arxiv_id:
+                    results = await oa.search_works(
+                        query="",
+                        limit=1,
+                        filters={"ids.openalex": f"https://openalex.org/W{arxiv_id}"},
+                    )
+                    if not results:
+                        # 回退到标题搜索
+                        results = await oa.search_works(query=f"arxiv {arxiv_id}", limit=1)
+                elif doi:
+                    results = await oa.search_works(query=doi, limit=1)
+                else:
+                    results = []
+                if results:
+                    w = results[0]
+                    meta["title"] = w.get("title", "")
+                    meta["year"] = w.get("year")
+                    meta["venue"] = w.get("venue", "")
+                    meta["authors"] = w.get("authors", [])[:5]
+            except Exception:
+                pass
+
+        # 3. 最终回退：直接从 Arxiv 页面解析元数据
+        if not meta.get("title") and arxiv_id:
+            try:
+                import httpx
+                async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+                    resp = await client.get(f"https://arxiv.org/abs/{arxiv_id}")
+                    if resp.status_code == 200:
+                        import re
+                        text = resp.text
+                        title_match = re.search(r'<meta name="citation_title" content="([^"]+)"', text)
+                        if title_match:
+                            meta["title"] = title_match.group(1)
+                        author_matches = re.findall(r'<meta name="citation_author" content="([^"]+)"', text)
+                        if author_matches:
+                            meta["authors"] = author_matches
+                        date_match = re.search(r'<meta name="citation_date" content="([^"]+)"', text)
+                        if date_match:
+                            date_str = date_match.group(1)
+                            year_match = re.search(r'(\d{4})', date_str)
+                            if year_match:
+                                meta["year"] = int(year_match.group(1))
+            except Exception:
+                pass
 
         if not meta.get("title"):
             return ""
@@ -213,11 +269,23 @@ class ExportCitationTool(BaseTool):
     @staticmethod
     def _extract_doi(text: str) -> str:
         import re
-        match = re.search(r'(10\.\d{4,}/\S+)', text)
-        return match.group(1) if match else ""
+        # 匹配 DOI，允许路径中含 / 和 . ，排除末尾标点
+        match = re.search(r'(10\.\d{4,}/[^\s,;!?)]+)', text)
+        # 去掉末尾可能捕获的标点
+        doi = match.group(1).rstrip('.') if match else ""
+        return doi
 
     @staticmethod
     def _extract_arxiv_id(text: str) -> str:
         import re
+        # 新格式: 2401.12345 (4位.4-5位)
         match = re.search(r'(\d{4}\.\d{4,5}(?:v\d+)?)', text)
+        if match:
+            return match.group(1)
+        # 旧格式: cs.AI/0701001 (category/7digits)
+        match = re.search(r'([a-z]+\.[A-Z]+/\d{7}(?:v\d+)?)', text, re.IGNORECASE)
+        if match:
+            return match.group(1)
+        # 旧格式无子分类: hep-th/9901001
+        match = re.search(r'([a-z]+-[a-z]+/\d{7}(?:v\d+)?)', text, re.IGNORECASE)
         return match.group(1) if match else ""
