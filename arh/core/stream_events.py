@@ -161,6 +161,10 @@ class ToolCallComplete(StreamEvent):
     tool_name: str = ""
     output_preview: str = ""   # 截断后's结果摘要
     duration_ms: int = 0
+    # Diff fields for file editing tools (write_file, edit_file)
+    old_content: Optional[str] = None  # File content before edit
+    new_content: Optional[str] = None  # File content after edit
+    filename: str = ""                  # File path for diff display
 
 
 @dataclass

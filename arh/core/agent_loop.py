@@ -490,6 +490,29 @@ class AgentLoop:
 
         results_map: Dict[str, ToolResult] = {}
         timing_map: Dict[str, float] = {}
+        # Capture old file content before execution (for diff display)
+        old_content_map: Dict[str, Optional[str]] = {}
+        filename_map: Dict[str, str] = {}
+        for tc in tool_calls:
+            if tc.name in ("write_file", "edit_file"):
+                try:
+                    args = {}
+                    if isinstance(tc.arguments, str):
+                        import json
+                        args = json.loads(tc.arguments)
+                    elif isinstance(tc.arguments, dict):
+                        args = tc.arguments
+                    filepath = args.get("path", "")
+                    filename_map[tc.id] = filepath
+                    if filepath:
+                        import os
+                        if os.path.exists(filepath):
+                            with open(filepath, "r", encoding="utf-8", errors="replace") as f:
+                                old_content_map[tc.id] = f.read()
+                        else:
+                            old_content_map[tc.id] = None  # New file
+                except Exception:
+                    old_content_map[tc.id] = None
 
         # Concurrent execution (read_only + parallel_safe)
         if parallel_calls:
@@ -521,9 +544,26 @@ class AgentLoop:
                 )
             else:
                 preview = (r.output or "")[:200].replace("\n", " ")
+
+                # Capture diff data for file editing tools
+                old_content = None
+                new_content = None
+                filename = filename_map.get(tc.id, "")
+                if tc.id in old_content_map:
+                    old_content = old_content_map.get(tc.id)
+                    try:
+                        import os
+                        if filename and os.path.exists(filename):
+                            with open(filename, "r", encoding="utf-8", errors="replace") as f:
+                                new_content = f.read()
+                    except Exception:
+                        pass
+
                 yield ToolCallComplete(
                     tool_call_id=tc.id, tool_name=tc.name,
                     output_preview=preview, duration_ms=duration_ms,
+                    old_content=old_content, new_content=new_content,
+                    filename=filename,
                 )
             yield (tc.id, r)
 
