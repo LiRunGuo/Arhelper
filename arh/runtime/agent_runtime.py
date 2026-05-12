@@ -2,24 +2,29 @@
 AgentRuntime — Agent 运行时
 
 参考 OpenClaw 的 Agent Runtime 分层设计，封装一个 Agent 的完整执行环境：
-- Pipeline（消息处理流水线）
-- AgentLoop（LLM 工具调用循环，通过 Pipeline 内的 LLMChatStage 间接使用）
+- AgentLoop（LLM 工具调用循环）
 - ToolRegistry（工具注册表）
 - Memory / Persona / Conversation（上下文与记忆）
+- PreDispatchHook（LLM 调用前的短路链：插件 / NLU 意图）
 
 API:
-- dispatch(request) → str：兼容接口，跑完整 Pipeline 后返回 reply
-- dispatch_stream(request) → AsyncIterator[StreamEvent]：流式接口，实时返回事件
-- execute(request) → AgentResponse：等同 dispatch + 结构化结果
+- dispatch(request) → str：兼容接口，跑完整流程后返回 reply 文本
+- dispatch_stream(request) → AsyncIterator[StreamEvent]：流式主入口，所有功能在此实现
+- execute(request) → AgentResponse：等同 dispatch_stream + 聚合结果
+
+历史变迁：
+- v0：单文件 main loop
+- v1：引入 Pipeline 8 阶段（NLU/Plugin/Intent/Memory/LLMChat/.../Respond）
+- v2 (本版本)：Pipeline 已废弃，dispatch_stream 是唯一引擎；
+  原 Pipeline 的 Plugin / NLU / Intent 短路逻辑迁移为 PreDispatchHook
 """
 
 import asyncio
 import time
 import uuid
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 from arh.core.logger import get_logger
-from arh.core.pipeline import Pipeline, PipelineEvent, create_full_pipeline
 from arh.core.stream_events import (
     StreamEvent, StreamStart, StreamEnd, TextComplete, ErrorEvent,
 )
@@ -34,40 +39,37 @@ logger = get_logger(__name__)
 class AgentRuntime:
     """Agent 运行时
 
-    封装 Pipeline + AgentLoop + Memory + Tools，作为 Agent 的执行容器。
-    Gateway 通过 dispatch(request) 与之交互。
+    dispatch_stream 是唯一引擎；所有路径（流式 / 非流式 / SubAgent）共用之。
 
     用法：
-        runtime = AgentRuntime(
-            runtime_id="default",
-            pipeline=create_full_pipeline(adapters=..., interaction_config=...),
-            max_turns=10,
-        )
-        response = await runtime.dispatch(request)
+        runtime = AgentRuntime(runtime_id="default", max_turns=30)
+        async for ev in runtime.dispatch_stream(request):
+            ...
+        # 或非流式：
+        response = await runtime.execute(request)
     """
 
     def __init__(
         self,
         runtime_id: str = "default",
-        pipeline: Optional[Pipeline] = None,
         max_turns: int = 10,
         tool_allow: Optional[List[str]] = None,
         tool_deny: Optional[List[str]] = None,
         parent_runtime: Optional["AgentRuntime"] = None,
         memory_scope: str = "shared",
+        predispatch_hooks: Optional[List[Callable]] = None,
     ):
         """
         Args:
             runtime_id: Runtime 实例标识
-            pipeline: 消息处理 Pipeline。未提供时自动构建默认 Pipeline
             max_turns: 最大工具调用轮数
             tool_allow: 工具白名单（None=不限制）
             tool_deny: 工具黑名单
             parent_runtime: 父 Runtime（SubAgent 场景）
             memory_scope: "shared"（共享父 memory）| "isolated"（独立 memory）
+            predispatch_hooks: LLM 调用前的短路 hook 链（None=用默认链）
         """
         self.runtime_id = runtime_id
-        self._pipeline = pipeline
         self._default_max_turns = max_turns
         self._default_tool_allow = tool_allow
         self._default_tool_deny = tool_deny
@@ -81,6 +83,12 @@ class AgentRuntime:
         self._active_provider = None       # BaseLLMProvider 实例
         self._active_provider_id = ""      # provider id（如 "anthropic"）
         self._active_model_id = ""         # model id（如 "claude-sonnet-4-20250514"）
+        # PreDispatchHook 链（LLM 调用前的短路逻辑：插件分发 / NLU 意图）
+        if predispatch_hooks is None:
+            from arh.runtime.predispatch import get_default_hooks
+            self._predispatch_hooks = list(get_default_hooks())
+        else:
+            self._predispatch_hooks = list(predispatch_hooks)
 
     def swap_provider(
         self,
@@ -91,7 +99,7 @@ class AgentRuntime:
         """替换当前活跃的 provider 实例（模型切换后调用）
 
         让下一次 dispatch/dispatch_stream 使用新的 provider，
-        而不需要重建整个 Pipeline 或重启 AgentRuntime。
+        而不需要重启 AgentRuntime。
 
         Args:
             new_provider: BaseLLMProvider 子类实例
@@ -132,12 +140,13 @@ class AgentRuntime:
         """
         self._skill_approval_callback = callback
 
-    @property
-    def pipeline(self) -> Optional[Pipeline]:
-        return self._pipeline
+    def add_predispatch_hook(self, hook: Callable) -> None:
+        """追加一个 PreDispatchHook 到链尾
 
-    def set_pipeline(self, pipeline: Pipeline) -> None:
-        self._pipeline = pipeline
+        hook 签名：`async (message, session) -> Optional[str]`
+        返回 str 即短路（dispatch_stream 直接 yield 该 reply 并结束）。
+        """
+        self._predispatch_hooks.append(hook)
 
     @property
     def depth(self) -> int:
@@ -175,89 +184,66 @@ class AgentRuntime:
         return response.reply
 
     async def execute(self, request: AgentRequest) -> AgentResponse:
-        """执行一次 AgentRequest，返回 AgentResponse"""
+        """执行一次 AgentRequest，返回 AgentResponse
+
+        实现：跑 dispatch_stream 并聚合事件，避免与流式路径出现行为分歧。
+        历史上这里走的是独立的 Pipeline → LLMChatStage → AgentLoop 路径，
+        但 dispatch_stream 已经实现了所有功能（MemoryInject / ContextEngine /
+        Active task / SessionReflector / SkillExtractor / Hallucination check / ...），
+        独立 Pipeline 不仅是死代码，而且 fallback / 自动 provider 切换 / artifact tracker
+        等关键能力 Pipeline 路径完全没有。统一到 dispatch_stream 后两条路径行为一致。
+        """
+        from arh.core.stream_events import (
+            StreamEnd, TextComplete, ErrorEvent,
+        )
+
         logger.info(
-            f"[Runtime {self.runtime_id}] dispatch request "
-            f"session={request.session.session_id}"
+            f"[Runtime {self.runtime_id}] execute request "
+            f"session={request.session.session_id} (via dispatch_stream)"
         )
 
-        ctx = self._build_context(request)
+        final_text = ""
+        last_stream_end: Optional[StreamEnd] = None
+        last_error: Optional[str] = None
+        artifact_amendments: list = []
+        metadata: Dict[str, Any] = {}
 
-        if self._pipeline is None:
-            return AgentResponse.from_error("Pipeline 未初始化")
+        async for ev in self.dispatch_stream(request):
+            if isinstance(ev, ErrorEvent):
+                last_error = ev.message
+            elif isinstance(ev, StreamEnd):
+                last_stream_end = ev
+            elif isinstance(ev, TextComplete):
+                if ev.is_final:
+                    final_text = ev.text
+                elif getattr(ev, "is_amendment", False) and ev.text:
+                    # artifact 摘要 / 幻觉警告 / queue 提示 等附加片段
+                    artifact_amendments.append(ev.text)
 
-        # 构建 PipelineEvent，把 RuntimeContext 放进 metadata 供 Stage 使用
-        metadata: Dict[str, Any] = {
-            "session_id": ctx.session.session_id,
-            "runtime_id": self.runtime_id,
-            "runtime_depth": ctx.depth,
-            "runtime_context": ctx,
-        }
-        if ctx.session.conversation_id:
-            metadata["conversation_id"] = ctx.session.conversation_id
-        # 兼容现有 LLMChatStage 读取方式
-        if ctx.persona_id:
-            metadata["persona_id"] = ctx.persona_id
-        metadata.update(request.extra_context)
+        if last_error and not final_text:
+            return AgentResponse.from_error(last_error)
 
-        # 注入 contextvar（工具可以通过 get_current_runtime() 访问本 runtime）
-        from arh.runtime.current import (
-            set_current_runtime,
-            reset_current_runtime,
-            set_current_session,
-            reset_current_session,
-            init_file_ops,
-            reset_file_ops,
-            get_file_ops,
-        )
-        rt_token = set_current_runtime(self)
-        sess_token = set_current_session(request.session)
-        fops_token = init_file_ops()
-
-        event = PipelineEvent(message=request.message, metadata=metadata)
-        try:
-            result_event = await self._pipeline.execute(event)
-        except Exception as e:
-            logger.error(f"[Runtime {self.runtime_id}] Pipeline 执行异常: {e}", exc_info=True)
-            reset_file_ops(fops_token)
-            reset_current_runtime(rt_token)
-            reset_current_session(sess_token)
-            return AgentResponse.from_error(str(e))
-
-        # 收集本次 dispatch 的文件操作
-        file_ops = get_file_ops()
-        reset_file_ops(fops_token)
-        reset_current_runtime(rt_token)
-        reset_current_session(sess_token)
-
-        tool_calls_made = result_event.metadata.get("tool_calls_made", 0)
-        tool_loop_turns = result_event.metadata.get("tool_loop_turns", 0)
-
-        logger.debug(
-            f"[Runtime {self.runtime_id}] Pipeline 内部流程执行完毕 "
-            f"tool_calls={tool_calls_made} turns={tool_loop_turns} files={len(file_ops)}"
-        )
-
-        # 在 reply 末尾追加文件操作摘要（仅当有文件操作 + 是顶层 runtime）
-        reply = result_event.reply or ""
-        if file_ops and self.depth == 0:
-            lines = ["", "", "─" * 40, "📄 本次创建/修改的文件："]
-            for op in file_ops:
-                action = op.get("action", op["op"])
-                extra = ""
-                if "bytes" in op:
-                    extra = f" ({op['bytes']} bytes)"
-                elif "replaced" in op:
-                    extra = f" (替换 {op['replaced']} 处)"
-                lines.append(f"  • [{action}] {op['path']}{extra}")
-            reply = reply + "\n".join(lines)
+        # 把 amendments 拼回 reply（dispatch_stream 内部已经拼到 final_text，
+        # 这里拼接是为了兼容历史调用方期望"reply 包含全部输出"的语义）
+        reply = final_text
+        for amendment in artifact_amendments:
+            if amendment not in reply:
+                reply = reply + "\n\n" + amendment
 
         return AgentResponse(
             reply=reply,
-            is_error=False,
-            tool_calls_made=tool_calls_made,
-            turns=tool_loop_turns,
-            metadata=result_event.metadata,
+            is_error=last_error is not None and not final_text,
+            error_message=last_error if not final_text else None,
+            tool_calls_made=last_stream_end.total_tool_calls if last_stream_end else 0,
+            turns=last_stream_end.total_turns if last_stream_end else 0,
+            metadata={
+                "stream_end_success": (
+                    last_stream_end.success if last_stream_end else False
+                ),
+                "total_tokens": (
+                    last_stream_end.total_tokens if last_stream_end else 0
+                ),
+            },
         )
 
     # ---- 内部 ----
@@ -315,9 +301,6 @@ class AgentRuntime:
             set_current_session, reset_current_session,
             init_file_ops, reset_file_ops,
         )
-        from arh.runtime.plan_mode import (
-            init_plan_gate, reset_plan_gate, auto_skip_plan_for_simple_query,
-        )
         from arh.runtime.permission_mode import (
             init_for_dispatch as init_perm_mode,
             reset_state as reset_perm_mode,
@@ -333,10 +316,7 @@ class AgentRuntime:
         rt_token = set_current_runtime(self)
         sess_token = set_current_session(agent_request.session)
         fops_token = init_file_ops()
-        # 旧 PlanModeGate 保留兼容（将 plan_gate 直接置于 execute，交给新 PermissionMode 主导）
-        plan_gate, plan_token = init_plan_gate(session_id=ctx.session.session_id)
-        plan_gate.approve_plan(summary="(PermissionMode 接管)", turn=0)
-        # 新 PermissionMode：从 session 持久化状态初始化
+        # PermissionMode：从 session 持久化状态初始化（旧 PlanModeGate 双轨已废弃，统一到此）
         perm_state, perm_token = init_perm_mode(session_id=ctx.session.session_id)
         tracker, tracker_token = init_artifact_tracker()
         abort_scope = AbortScope(name=f"dispatch-{ctx.session.session_id}")
@@ -354,6 +334,59 @@ class AgentRuntime:
                 reason=f"当前处于 Plan 模式（{perm_state.plan_reason or '用户切换'}），"
                        f"写入工具会被拦截。LLM 需调 exit_plan_mode 申请批准。"
             )
+
+        # ---- PreDispatchHook 短路：插件 + NLU 意图，命中则跳过 LLM ----
+        # 仅在主 Agent (depth=0) 跑 hook；SubAgent / 系统级请求绕开
+        if self.depth == 0 and not getattr(agent_request, "system_prompt_override", None):
+            try:
+                from arh.runtime.predispatch import run_hooks
+                short_circuit_reply = await run_hooks(
+                    self._predispatch_hooks,
+                    agent_request.message,
+                    agent_request.session,
+                )
+            except Exception as e:
+                logger.debug(f"PreDispatchHook 整体异常（已吞）: {e}")
+                short_circuit_reply = None
+
+            if short_circuit_reply is not None:
+                # 命中短路：发最小事件流，结束 dispatch
+                from arh.core.stream_events import StreamStart, StreamEnd
+                yield StreamStart(
+                    session_id=ctx.session.session_id,
+                    runtime_id=self.runtime_id,
+                    user_query=agent_request.message.content[:200],
+                )
+                yield TextComplete(
+                    text=short_circuit_reply, is_final=True, format="markdown",
+                )
+                yield StreamEnd(
+                    total_turns=0, total_tool_calls=0, total_tokens=0, success=True,
+                )
+                # 保存对话历史
+                if ctx.session.conversation_id:
+                    try:
+                        from arh.data.conversation import conversation_manager
+                        conversation_manager.add_message(
+                            ctx.session.conversation_id, "user",
+                            agent_request.message.content,
+                        )
+                        conversation_manager.add_message(
+                            ctx.session.conversation_id, "assistant",
+                            short_circuit_reply,
+                        )
+                    except Exception as e:
+                        logger.debug(f"短路 reply 历史保存失败: {e}")
+                # 走 finally 清理 contextvars
+                reset_artifact_tracker(tracker_token)
+                reset_perm_mode(perm_token)
+                reset_file_ops(fops_token)
+                reset_current_runtime(rt_token)
+                reset_current_session(sess_token)
+                reset_current_scope(scope_token)
+                clear_session_context()
+                self._current_abort_scope = None
+                return
 
         # L2 反思：标记会话开始
         try:
@@ -658,12 +691,20 @@ class AgentRuntime:
                     yield compact_event_holder.pop(0)
 
                 # 监听到 exit_plan_mode 工具完成 → 发 PlanModeExit 事件
+                # 通过比较工具完成前后的 PermissionMode 状态：
+                #   完成前 PLAN，完成后非 PLAN  → 用户批准了，发 PlanModeExit
                 from arh.core.stream_events import (
                     ToolCallComplete, ToolCallError, ToolCallStart, StreamEnd,
                 )
-                if (isinstance(ev, ToolCallComplete) and ev.tool_name == "exit_plan_mode"
-                        and plan_gate.is_execute_mode()):
-                    yield PlanModeExit(plan_summary=plan_gate.plan_summary)
+                if (isinstance(ev, ToolCallComplete)
+                        and ev.tool_name == "exit_plan_mode"):
+                    # exit_plan_mode 工具内部已切换 PermissionMode；
+                    # 这里读最新状态判断是否真的从 PLAN 切出
+                    cur_state = get_perm_state(ctx.session.session_id)
+                    if cur_state.mode != PermissionMode.PLAN:
+                        yield PlanModeExit(
+                            plan_summary=cur_state.approved_plan_summary or ""
+                        )
                 if isinstance(ev, StreamEnd):
                     last_stream_end = ev
                 # 收集工具调用摘要供 L3 使用
@@ -831,7 +872,6 @@ class AgentRuntime:
 
         finally:
             reset_artifact_tracker(tracker_token)
-            reset_plan_gate(plan_token)
             reset_perm_mode(perm_token)
             reset_file_ops(fops_token)
             reset_current_runtime(rt_token)
@@ -1001,8 +1041,9 @@ class AgentRuntime:
             f"turn={snap.turn} msgs={len(snap.messages)}"
         )
 
-        # 重建一个最小 PipelineEvent 走 LLMChatStage（只跑 tool 循环部分）
-        # 简化路径：直接用 provider + tool_registry + AgentLoop，不走完整 Pipeline
+        # 直接用 provider + tool_registry + AgentLoop 恢复 tool 循环，
+        # 不重新跑 dispatch_stream 的前置注入（记忆/active task/persona）
+        # —— resume 默认 messages 已是 checkpoint 时的完整快照
         from arh.core.agent_loop import AgentLoop
         from arh.tools.registry import tool_registry
         from arh.llm.registry import llm_registry
@@ -1045,13 +1086,12 @@ def create_default_runtime(
     interaction_config: Any = None,
     max_turns: int = 10,
 ) -> AgentRuntime:
-    """创建默认 Runtime（使用 create_full_pipeline）"""
-    pipeline = create_full_pipeline(
-        adapters=adapters,
-        interaction_config=interaction_config,
-    )
+    """创建默认 Runtime
+
+    adapters / interaction_config 当前在 dispatch_stream 内通过其它途径获取
+    （PermissionMode / SessionStore / contextvar），保留参数仅为兼容老调用方。
+    """
     return AgentRuntime(
         runtime_id="default",
-        pipeline=pipeline,
         max_turns=max_turns,
     )

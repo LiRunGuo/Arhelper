@@ -289,18 +289,17 @@ async def test_dispatch_stream_single_tool_then_text(mock_provider, runtime, tmp
 
 
 # ---------------------------------------------------------------------------
-# 4. dispatch / dispatch_stream equivalence
+# 4. dispatch / dispatch_stream equivalence (Phase 1 ground-truth guard)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason=(
-    "AgentRuntime.dispatch() requires a Pipeline; create_default_runtime() "
-    "needs ARHApp init. dispatch_stream is the primary entry; the equivalence "
-    "guard is the goal of Phase 1 unification, so we mark this skipped — once "
-    "the engines are unified this test should be revived as the ground-truth."
-))
 async def test_dispatch_stream_dispatch_equiv(mock_provider, runtime):
-    """dispatch == dispatch_stream collected text (post-unification)."""
+    """dispatch() must equal dispatch_stream() collected final text.
+
+    Phase 1 goal: dispatch() is reduced to a streaming-aggregation wrapper.
+    Both calls produce the same reply text for identical input. This is the
+    canonical guard preventing the engines from diverging again.
+    """
     mock_provider.set_responses([LLMResponse(content="hi"), LLMResponse(content="hi")])
     msg = _make_unified_message("test")
     sess = _make_session("equiv-sess")
@@ -313,6 +312,7 @@ async def test_dispatch_stream_dispatch_equiv(mock_provider, runtime):
         if isinstance(ev, TextComplete) and ev.is_final:
             final_b = ev.text
     assert text_a == final_b
+    assert text_a == "hi"
 
 
 # ---------------------------------------------------------------------------

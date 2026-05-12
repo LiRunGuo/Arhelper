@@ -4,7 +4,7 @@ ARH 应用主类
 参考 OpenClaw 的 Hub-Spoke 架构：
 - App 变薄，只负责「加载配置 → 初始化子系统 → 装配 Gateway + Runtime → 启动」
 - Gateway：中心化控制面（通道管理、会话、路由、安全）
-- AgentRuntime：Agent 运行时（Pipeline + ToolRegistry + SubAgent）
+- AgentRuntime：Agent 运行时（dispatch_stream 主入口 + ToolRegistry + SubAgent）
 - Skill：声明式任务模板（.md + YAML frontmatter）
 
 生命周期：
@@ -20,7 +20,6 @@ from arh.core.config import get_config
 from arh.core.logger import setup_logger, get_logger
 from arh.core.plugin import plugin_loader
 from arh.core.scheduler import scheduler
-from arh.core.pipeline import Pipeline
 from arh.gateway.gateway import Gateway
 from arh.runtime import AgentRuntime, create_default_runtime
 
@@ -60,7 +59,6 @@ class ARHApp:
         # 子系统
         self._db = None
         self._cache = None
-        self._pipeline: Optional[Pipeline] = None
         self._conversation_manager = None
         self._persona_manager = None
 
@@ -230,13 +228,12 @@ class ARHApp:
         self.gateway = Gateway(config=config, conversation_manager=self._conversation_manager)
         await self.gateway.init()
 
-        # 11. 构建默认 AgentRuntime（包含 Pipeline）
+        # 11. 构建默认 AgentRuntime（dispatch_stream 是唯一引擎）
         self.runtime = create_default_runtime(
             adapters=self.gateway.adapters,
             interaction_config=config.interaction,
             max_turns=getattr(config.llm, "max_tool_turns", 30),
         )
-        self._pipeline = self.runtime.pipeline  # 保留引用用于调试
         self.gateway.set_default_runtime(self.runtime.dispatch)
         self.gateway.set_default_stream_runtime(self.runtime.dispatch_stream)
         logger.info(f"AgentRuntime 构建完成: id={self.runtime.runtime_id} (流式接口已启用)")

@@ -6,7 +6,7 @@ SubAgent 管理器 — 进程内轻量隔离
 
 设计要点（Python 简化版）：
 - 子 Agent 是独立的 AgentRuntime 实例，共享 LLM provider 和 ToolRegistry
-- 子 Agent 有独立的 Pipeline 实例（其实是复用同一套 Stage，但独立的 Pipeline 对象）
+- 子 Agent 默认禁用 PreDispatchHook（task 是结构化指令，无需 NLU 短路）
 - 通过 tool_allow/tool_deny 限制子 Agent 的工具权限
 - 通过 max_depth=2 防止无限递归
 - 用 asyncio.wait_for 支持超时取消
@@ -19,8 +19,6 @@ import uuid
 from typing import Any, List, Optional
 
 from arh.core.logger import get_logger
-from arh.core.pipeline import create_full_pipeline
-from arh.core.pipeline.core import Pipeline, LLMChatStage
 from arh.gateway.base import UnifiedMessage
 from arh.gateway.session_store import SessionInfo
 from arh.runtime.agent_runtime import AgentRuntime
@@ -30,20 +28,6 @@ logger = get_logger(__name__)
 
 DEFAULT_MAX_DEPTH = 2
 DEFAULT_SUBAGENT_TIMEOUT = 300.0  # 5 分钟
-
-
-def _create_subagent_pipeline() -> Pipeline:
-    """SubAgent 专用 Pipeline：仅 LLMChat 一个 Stage
-
-    跳过 NLU/IntentHandle/PluginDispatch/MemoryInject/ResultDecorate/Respond，
-    避免子 Agent 的 task prompt 被误识别为 search 意图等。
-
-    SubAgent 的输入是结构化任务指令（来自 spawn_subagent 工具或 skill 模板），
-    不需要做用户消息分流，直接进 LLM + 工具循环即可。
-    """
-    pipe = Pipeline()
-    pipe.add_stage(LLMChatStage())
-    return pipe
 
 
 class SubAgentError(Exception):
@@ -103,20 +87,17 @@ class SubAgentManager:
         sub_id = f"{parent_runtime.runtime_id}.sub-{uuid.uuid4().hex[:6]}"
         logger.info(f"[SubAgent] spawn subagent {sub_id} for task={task[:80]!r}")
 
-        # 创建子 Pipeline：精简版，跳过 NLU/IntentHandle/PluginDispatch
-        # 因为 SubAgent 的 task 是结构化指令而非用户原始输入，
-        # 不需要意图识别（否则 prompt 会被错误解析为 search 意图等）
-        sub_pipeline = _create_subagent_pipeline()
-
-        # 构建子 Runtime
+        # 构建子 Runtime；默认禁用 PreDispatchHook
+        # （SubAgent task 是结构化指令而非用户原始输入，
+        # 不应被 NLU 误识别为 search/topic_research 等意图而短路）
         sub_runtime = AgentRuntime(
             runtime_id=sub_id,
-            pipeline=sub_pipeline,
             max_turns=max_turns,
             tool_allow=tool_allow,
             tool_deny=tool_deny,
             parent_runtime=parent_runtime,
             memory_scope="isolated",
+            predispatch_hooks=[],  # 显式空链，禁用所有短路 hook
         )
 
         # 构建子 Agent 的 request

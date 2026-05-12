@@ -180,7 +180,6 @@ async def test_safe_reset_tolerates_invalid_token():
         reset_current_runtime, reset_current_session, reset_file_ops,
     )
     from arh.runtime.artifact_tracker import reset_artifact_tracker
-    from arh.runtime.plan_mode import reset_plan_gate
     from arh.runtime.permission_mode import reset_state as reset_perm_mode
     from arh.runtime.abort import reset_current_scope
 
@@ -191,7 +190,7 @@ async def test_safe_reset_tolerates_invalid_token():
     # 以下每一个在原实现中都会抛 TypeError；修复后应全部吞掉
     for reset_fn in (
         reset_current_runtime, reset_current_session, reset_file_ops,
-        reset_artifact_tracker, reset_plan_gate, reset_perm_mode,
+        reset_artifact_tracker, reset_perm_mode,
         reset_current_scope,
     ):
         try:
