@@ -372,19 +372,35 @@ Development guidelines:
 
 ---
 
-## Design References
+## Acknowledgments
 
-Architecture design references from the following projects (design references only, not runtime dependencies):
+ARH is an original implementation, written from scratch in Python. The
+architectural patterns below were studied as **design inspiration** —
+no source code was copied, vendored, or transcribed from these projects.
+See [`NOTICE`](./NOTICE) for the full attribution and per-project
+inspiration scope.
 
-- **Claude Code** —— plan mode / ExitPlanMode / auto-compact / memory guide / allowedRules
-- **hermes-agent** —— Session reflection / skill_manager / permission mode / OpenRouter catalog integration
-- **OpenClaw** —— Hub-Spoke Gateway / Agent Runtime layering / ToolRegistry + Policy / security model
-- **Nanobot** —— AgentRunner loop / Consolidator
-- **OpenHermes** —— run_query while loop / AutoCompactState
-- **AstrBot** —— SQLite WAL experience
+| Project | License | Inspiration scope (ideas only) |
+|---|---|---|
+| [Claude Code](https://www.anthropic.com/claude-code) | proprietary | plan mode, ExitPlanMode, auto-compact, memory guide, allowedRules |
+| [hermes-agent](https://github.com/NousResearch/hermes-agent) | MIT | Session reflection, skill_manager, PermissionMode, OpenRouter catalog |
+| [OpenClaw](https://github.com/openclaw/openclaw) | MIT | Hub-Spoke Gateway, AgentRuntime layering, ToolRegistry + Policy, security model |
+| [Nanobot](https://github.com/HKUDS/nanobot) | MIT | AgentRunner loop, Consolidator |
+| [OpenHarness](https://github.com/HKUDS/OpenHarness) | MIT | run_query while-loop, AutoCompactState, streaming timeout strategy |
+| [AstrBot](https://github.com/AstrBotDevs/AstrBot) | **AGPL-3.0** ⚠️ | SQLite WAL convention, multi-platform adapter naming (general patterns from public docs only — **no code derived**) |
+
+> **AGPL note**: AstrBot is licensed under AGPL-3.0, a strong copyleft
+> license. ARH deliberately contains **no AstrBot source code**; only
+> publicly-documented architectural conventions (e.g. enabling SQLite
+> WAL mode) were referenced. Future contributions that would actually
+> port AstrBot code MUST be rejected, otherwise the entire ARH project
+> would have to relicense to AGPL-3.0.
 
 ---
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE) © 2025-2026 ARH Contributors
+
+ARH itself is MIT-licensed. Third-party Python dependencies retain
+their own licenses; see [`NOTICE`](./NOTICE) for the full list.
