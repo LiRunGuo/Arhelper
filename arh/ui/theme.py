@@ -213,19 +213,329 @@ DARK_THEME_RGB: Dict[str, Tuple[int, int, int]] = {
     "arh.fast_mode_shimmer": (255, 165, 70),
 }
 
-# (Define LIGHT_THEME_RGB, DARK_DALTONIZED_RGB, etc. similarly)
+# ========================
+# Light Theme (full RGB values)
+# ========================
+
+LIGHT_THEME_RGB: Dict[str, Tuple[int, int, int]] = {
+    "arh.brand": (215, 119, 87),
+    "arh.accent": (245, 149, 117),
+    "arh.accent_dim": (185, 89, 57),
+
+    "arh.success": (44, 122, 57),
+    "arh.warn": (150, 108, 30),
+    "arh.error": (171, 43, 63),
+    "arh.info": (71, 130, 200),
+
+    "arh.text": (0, 0, 0),
+    "arh.text_bright": (0, 0, 0),
+    "arh.muted": (102, 102, 102),
+    "arh.dim": (153, 153, 153),
+
+    "arh.agent_red": (220, 38, 38),
+    "arh.agent_blue": (37, 99, 235),
+    "arh.agent_green": (22, 163, 74),
+    "arh.agent_yellow": (202, 138, 4),
+    "arh.agent_purple": (147, 51, 234),
+    "arh.agent_orange": (234, 88, 12),
+    "arh.agent_pink": (219, 39, 119),
+    "arh.agent_cyan": (8, 145, 178),
+
+    "arh.rainbow_red": (235, 95, 87),
+    "arh.rainbow_orange": (245, 139, 87),
+    "arh.rainbow_yellow": (250, 195, 95),
+    "arh.rainbow_green": (145, 200, 130),
+    "arh.rainbow_blue": (130, 170, 220),
+    "arh.rainbow_indigo": (155, 130, 200),
+    "arh.rainbow_violet": (200, 130, 180),
+
+    "arh.shimmer_success": (78, 186, 101),
+    "arh.shimmer_warn": (200, 158, 80),
+    "arh.shimmer_info": (117, 135, 255),
+
+    "arh.diff_added": (105, 219, 124),
+    "arh.diff_removed": (255, 168, 180),
+    "arh.diff_added_dimmed": (199, 225, 203),
+    "arh.diff_removed_dimmed": (253, 210, 216),
+
+    "arh.ui_background": (255, 255, 255),
+    "arh.ui_body": (215, 119, 87),
+    "arh.user_message_bg": (240, 240, 240),
+    "arh.user_message_bg_hover": (252, 252, 252),
+    "arh.message_actions_bg": (232, 236, 244),
+    "arh.selection_bg": (180, 213, 255),
+
+    "arh.memory_bg": (230, 245, 250),
+
+    "arh.rate_limit_fill": (87, 105, 247),
+    "arh.rate_limit_empty": (39, 47, 111),
+
+    "arh.fast_mode": (255, 106, 0),
+    "arh.fast_mode_shimmer": (255, 150, 50),
+}
+
+
+# ========================
+# Dark Daltonized Theme (color-blind friendly)
+# ========================
+
+DARK_DALTONIZED_RGB: Dict[str, Tuple[int, int, int]] = {
+    "arh.brand": (255, 153, 51),  # Orange adjusted for deuteranopia
+    "arh.accent": (255, 183, 101),
+    "arh.accent_dim": (205, 123, 41),
+
+    "arh.success": (0, 102, 153),  # Blue instead of green
+    "arh.warn": (255, 153, 0),  # Orange instead of yellow
+    "arh.error": (204, 0, 0),  # Pure red
+    "arh.info": (51, 102, 255),  # Bright blue
+
+    "arh.text": (255, 255, 255),
+    "arh.text_bright": (255, 255, 255),
+    "arh.muted": (153, 153, 153),
+    "arh.dim": (102, 102, 102),
+
+    "arh.agent_red": (204, 0, 0),
+    "arh.agent_blue": (0, 102, 204),
+    "arh.agent_green": (0, 204, 0),
+    "arh.agent_yellow": (255, 204, 0),
+    "arh.agent_purple": (128, 0, 128),
+    "arh.agent_orange": (255, 128, 0),
+    "arh.agent_pink": (255, 102, 178),
+    "arh.agent_cyan": (0, 178, 178),
+
+    "arh.rainbow_red": (235, 95, 87),
+    "arh.rainbow_orange": (245, 139, 87),
+    "arh.rainbow_yellow": (250, 195, 95),
+    "arh.rainbow_green": (145, 200, 130),
+    "arh.rainbow_blue": (130, 170, 220),
+    "arh.rainbow_indigo": (155, 130, 200),
+    "arh.rainbow_violet": (200, 130, 180),
+
+    "arh.shimmer_success": (51, 153, 255),
+    "arh.shimmer_warn": (255, 183, 50),
+    "arh.shimmer_info": (101, 152, 255),
+
+    "arh.diff_added": (0, 68, 102),
+    "arh.diff_removed": (102, 0, 0),
+    "arh.diff_added_dimmed": (62, 81, 91),
+    "arh.diff_removed_dimmed": (62, 44, 44),
+
+    "arh.ui_background": (0, 0, 0),
+    "arh.ui_body": (255, 153, 51),
+    "arh.user_message_bg": (55, 55, 55),
+    "arh.user_message_bg_hover": (70, 70, 70),
+    "arh.message_actions_bg": (44, 50, 62),
+    "arh.selection_bg": (38, 79, 120),
+
+    "arh.memory_bg": (55, 65, 70),
+
+    "arh.rate_limit_fill": (153, 204, 255),
+    "arh.rate_limit_empty": (69, 92, 115),
+
+    "arh.fast_mode": (255, 120, 20),
+    "arh.fast_mode_shimmer": (255, 165, 70),
+}
+
+
+# ========================
+# Light Daltonized Theme (color-blind friendly)
+# ========================
+
+LIGHT_DALTONIZED_RGB: Dict[str, Tuple[int, int, int]] = {
+    "arh.brand": (255, 153, 51),
+    "arh.accent": (255, 183, 101),
+    "arh.accent_dim": (205, 123, 41),
+
+    "arh.success": (0, 102, 204),  # Blue instead of green
+    "arh.warn": (255, 153, 0),
+    "arh.error": (204, 0, 0),
+    "arh.info": (51, 102, 255),
+
+    "arh.text": (0, 0, 0),
+    "arh.text_bright": (0, 0, 0),
+    "arh.muted": (102, 102, 102),
+    "arh.dim": (153, 153, 153),
+
+    "arh.agent_red": (204, 0, 0),
+    "arh.agent_blue": (0, 102, 204),
+    "arh.agent_green": (0, 204, 0),
+    "arh.agent_yellow": (255, 204, 0),
+    "arh.agent_purple": (128, 0, 128),
+    "arh.agent_orange": (255, 128, 0),
+    "arh.agent_pink": (255, 102, 178),
+    "arh.agent_cyan": (0, 178, 178),
+
+    "arh.rainbow_red": (235, 95, 87),
+    "arh.rainbow_orange": (245, 139, 87),
+    "arh.rainbow_yellow": (250, 195, 95),
+    "arh.rainbow_green": (145, 200, 130),
+    "arh.rainbow_blue": (130, 170, 220),
+    "arh.rainbow_indigo": (155, 130, 200),
+    "arh.rainbow_violet": (200, 130, 180),
+
+    "arh.shimmer_success": (51, 153, 255),
+    "arh.shimmer_warn": (255, 183, 50),
+    "arh.shimmer_info": (101, 152, 255),
+
+    "arh.diff_added": (153, 204, 255),
+    "arh.diff_removed": (255, 204, 204),
+    "arh.diff_added_dimmed": (209, 231, 253),
+    "arh.diff_removed_dimmed": (255, 233, 233),
+
+    "arh.ui_background": (255, 255, 255),
+    "arh.ui_body": (255, 153, 51),
+    "arh.user_message_bg": (220, 220, 220),
+    "arh.user_message_bg_hover": (232, 232, 232),
+    "arh.message_actions_bg": (210, 216, 226),
+    "arh.selection_bg": (180, 213, 255),
+
+    "arh.memory_bg": (230, 245, 250),
+
+    "arh.rate_limit_fill": (51, 102, 255),
+    "arh.rate_limit_empty": (23, 46, 114),
+
+    "arh.fast_mode": (255, 120, 20),
+    "arh.fast_mode_shimmer": (255, 165, 70),
+}
+
+
+# ========================
+# Dark ANSI Theme (16 colors only)
+# ========================
+
+DARK_ANSI_RGB: Dict[str, str] = {
+    "arh.brand": "ansi:redBright",
+    "arh.accent": "ansi:yellowBright",
+    "arh.accent_dim": "ansi:red",
+
+    "arh.success": "ansi:greenBright",
+    "arh.warn": "ansi:yellowBright",
+    "arh.error": "ansi:redBright",
+    "arh.info": "ansi:blueBright",
+
+    "arh.text": "ansi:whiteBright",
+    "arh.text_bright": "ansi:whiteBright",
+    "arh.muted": "ansi:white",
+    "arh.dim": "ansi:blackBright",
+
+    "arh.agent_red": "ansi:redBright",
+    "arh.agent_blue": "ansi:blueBright",
+    "arh.agent_green": "ansi:greenBright",
+    "arh.agent_yellow": "ansi:yellowBright",
+    "arh.agent_purple": "ansi:magentaBright",
+    "arh.agent_orange": "ansi:redBright",
+    "arh.agent_pink": "ansi:magentaBright",
+    "arh.agent_cyan": "ansi:cyanBright",
+
+    "arh.rainbow_red": "ansi:red",
+    "arh.rainbow_orange": "ansi:redBright",
+    "arh.rainbow_yellow": "ansi:yellow",
+    "arh.rainbow_green": "ansi:green",
+    "arh.rainbow_blue": "ansi:cyan",
+    "arh.rainbow_indigo": "ansi:blue",
+    "arh.rainbow_violet": "ansi:magenta",
+
+    "arh.shimmer_success": "ansi:greenBright",
+    "arh.shimmer_warn": "ansi:yellowBright",
+    "arh.shimmer_info": "ansi:blueBright",
+
+    "arh.diff_added": "ansi:green",
+    "arh.diff_removed": "ansi:red",
+    "arh.diff_added_dimmed": "ansi:green",
+    "arh.diff_removed_dimmed": "ansi:red",
+
+    "arh.ui_background": "ansi:black",
+    "arh.ui_body": "ansi:redBright",
+    "arh.user_message_bg": "ansi:blackBright",
+    "arh.user_message_bg_hover": "ansi:white",
+    "arh.message_actions_bg": "ansi:blackBright",
+    "arh.selection_bg": "ansi:blue",
+
+    "arh.memory_bg": "ansi:blackBright",
+
+    "arh.rate_limit_fill": "ansi:yellow",
+    "arh.rate_limit_empty": "ansi:white",
+
+    "arh.fast_mode": "ansi:redBright",
+    "arh.fast_mode_shimmer": "ansi:redBright",
+}
+
+
+# ========================
+# Light ANSI Theme (16 colors only)
+# ========================
+
+LIGHT_ANSI_RGB: Dict[str, str] = {
+    "arh.brand": "ansi:magenta",
+    "arh.accent": "ansi:magentaBright",
+    "arh.accent_dim": "ansi:magenta",
+
+    "arh.success": "ansi:green",
+    "arh.warn": "ansi:yellow",
+    "arh.error": "ansi:red",
+    "arh.info": "ansi:blue",
+
+    "arh.text": "ansi:black",
+    "arh.text_bright": "ansi:black",
+    "arh.muted": "ansi:blackBright",
+    "arh.dim": "ansi:white",
+
+    "arh.agent_red": "ansi:red",
+    "arh.agent_blue": "ansi:blue",
+    "arh.agent_green": "ansi:green",
+    "arh.agent_yellow": "ansi:yellow",
+    "arh.agent_purple": "ansi:magenta",
+    "arh.agent_orange": "ansi:redBright",
+    "arh.agent_pink": "ansi:magentaBright",
+    "arh.agent_cyan": "ansi:cyan",
+
+    "arh.rainbow_red": "ansi:red",
+    "arh.rainbow_orange": "ansi:redBright",
+    "arh.rainbow_yellow": "ansi:yellow",
+    "arh.rainbow_green": "ansi:green",
+    "arh.rainbow_blue": "ansi:cyan",
+    "arh.rainbow_indigo": "ansi:blue",
+    "arh.rainbow_violet": "ansi:magenta",
+
+    "arh.shimmer_success": "ansi:greenBright",
+    "arh.shimmer_warn": "ansi:yellowBright",
+    "arh.shimmer_info": "ansi:blueBright",
+
+    "arh.diff_added": "ansi:green",
+    "arh.diff_removed": "ansi:red",
+    "arh.diff_added_dimmed": "ansi:green",
+    "arh.diff_removed_dimmed": "ansi:red",
+
+    "arh.ui_background": "ansi:white",
+    "arh.ui_body": "ansi:redBright",
+    "arh.user_message_bg": "ansi:white",
+    "arh.user_message_bg_hover": "ansi:whiteBright",
+    "arh.message_actions_bg": "ansi:white",
+    "arh.selection_bg": "ansi:cyan",
+
+    "arh.memory_bg": "ansi:white",
+
+    "arh.rate_limit_fill": "ansi:yellow",
+    "arh.rate_limit_empty": "ansi:black",
+
+    "arh.fast_mode": "ansi:red",
+    "arh.fast_mode_shimmer": "ansi:redBright",
+}
 
 
 # ========================
 # Theme Resolution
 # ========================
 
-def get_theme(theme_name: ThemeName) -> Dict[str, Tuple[int, int, int]]:
-    """Get theme RGB values by name"""
+def get_theme(theme_name: ThemeName) -> Dict:
+    """Get theme by name (returns RGB tuples or ANSI strings)"""
     themes = {
         'dark': DARK_THEME_RGB,
-        # 'light': LIGHT_THEME_RGB,
-        # (Add other themes as needed...)
+        'light': LIGHT_THEME_RGB,
+        'dark-daltonized': DARK_DALTONIZED_RGB,
+        'light-daltonized': LIGHT_DALTONIZED_RGB,
+        'dark-ansi': DARK_ANSI_RGB,
+        'light-ansi': LIGHT_ANSI_RGB,
     }
     return themes.get(theme_name, DARK_THEME_RGB)
 

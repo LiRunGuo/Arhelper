@@ -718,65 +718,88 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
 async def cli_approval_callback(req):
     """Terminal interactive approval callback (3-option version)
 
+    Uses Rich-themed output matching Claude Code's permission UI design.
+
     Returns: One of the ApprovalDecision enums
-    - ALLOW_ONCE:   Allow this time only
+    - ALLOW_ONCE:   Allow this time only.
     - ALLOW_ALWAYS: Allow and add rule (subsequent identical commands won't ask)
     - DENY:         Deny
-
-    Usage (register in ARHApp.init):
-        from arh.gateway.cli.adapter import cli_approval_callback
-        from arh.runtime import approval_gate
-        approval_gate.set_approval_callback(cli_approval_callback)
     """
     from arh.runtime.approval import ApprovalDecision
+    from arh.ui.theme import COLORS
+    from arh.ui.icons import ICON
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.text import Text
 
-    loop = asyncio.get_event_loop()
+    console = Console()
 
-    border = chr(9472) * 60
-    print()
-    print(f"{chr(9484)}{border}")
-    print(f"| [Approval Request] operation={req.operation}  risk={req.risk_level}")
-    print(f"| {req.description}")
+    # Build styled content (Claude Code style)
+    content = Text()
+    content.append(f"{ICON.TOOL} ", style="arh.tool_name")
+    content.append(f"Permission Required\n", style="arh.panel_title")
+    content.append(f"  Operation: {req.operation}\n", style="arh.text")
+    content.append(f"  Risk Level: {req.risk_level}\n\n", style="arh.warn")
+    content.append(f"  {req.description[:200]}", style="arh.muted")
+
     if req.payload:
+        content.append("\n")
         for k, v in req.payload.items():
             sval = str(v)
             if len(sval) > 200:
                 sval = sval[:200] + "..."
-            print(f"|   {k}: {sval}")
-    print(f"{chr(9492)}{border}")
+            content.append(f"\n  {k}: {sval}", style="arh.tool_arg_key")
 
-    # Build option prompt
+    # Display themed panel (Claude Code style)
+    panel = Panel(
+        content,
+        title=f"[arh.panel_title]{ICON.TOOL} Permission Required[/]",
+        title_align="left",
+        border_style=COLORS["info"],
+        padding=(0, 1),
+    )
+    console.print(panel)
+
+    # Build option prompt (Claude Code style)
     allow_always_supported = getattr(req, "allow_always_supported", True)
-    if allow_always_supported:
-        hint = "[y] Allow once   [a] Allow and remember similar   [n] Deny: "
-    else:
-        hint = "[y] Allow   [n] Deny: "
 
+    hint_text = Text()
+    hint_text.append("  [y]", style="arh.success")
+    hint_text.append(" Allow once   ", style="arh.muted")
+    if allow_always_supported:
+        hint_text.append("[a]", style="arh.info")
+        hint_text.append(" Always   ", style="arh.muted")
+    hint_text.append("[n]", style="arh.error")
+    hint_text.append(" Deny: ", style="arh.muted")
+
+    console.print(hint_text, end="")
+
+    # Get user input
+    loop = asyncio.get_event_loop()
     try:
-        # Prefer prompt_toolkit (supports Backspace/arrow keys)
         try:
             from prompt_toolkit import PromptSession
             session = PromptSession()
-            ans_raw = await session.prompt_async(hint)
+            ans_raw = await session.prompt_async("")
             ans = (ans_raw or "").strip().lower()
         except ImportError:
             ans = await loop.run_in_executor(
-                None, lambda: input(hint).strip().lower()
+                None, lambda: input().strip().lower()
             )
     except (EOFError, KeyboardInterrupt):
-        print("(Cancelled)")
+        console.print("  [arh.error]Cancelled[/]")
         return ApprovalDecision.DENY
 
+    # Process decision
     if ans in ("a", "always"):
-        print("  -> Allowed (and added to rules, similar commands won't ask again)")
+        console.print("  [arh.info]✓ Allowed (and added to rules)[/]")
         return ApprovalDecision.ALLOW_ALWAYS
     if ans in ("y", "yes"):
-        print("  -> Allowed (this time only)")
+        console.print("  [arh.success]✓ Allowed (this time only)[/]")
         return ApprovalDecision.ALLOW_ONCE
-    print("  -> Denied")
+
+    console.print("  [arh.error]✗ Denied[/]")
     return ApprovalDecision.DENY
-
-
 async def cli_skill_approval_callback(extracted_skill) -> bool:
     """Terminal interactive Skill extraction approval callback
 
