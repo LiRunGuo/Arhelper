@@ -1,13 +1,13 @@
 """
-消息路由器 — 把 UnifiedMessage 转为 AgentRequest 并分发到 AgentRuntime
+消息路由器 — 把 UnifiedMessage 转为 AgentRequest 并分发to AgentRuntime
 
-参考 OpenClaw 的 MessageRouter：
-消息在这里完成「归一化 → 会话查询 → 安全检查 → Runtime 派发」四步。
+参考 OpenClaw 's MessageRouter：
+消息in这里complete「归一化 → 会话查询 → 安全check → Runtime 派发」四步。
 
 设计简化：
 - 单用户场景只有一个默认 AgentRuntime
-- 路由规则仅用 channel 做简单匹配（未来可按用户/意图分发到不同 runtime）
-- 支持 / 前缀的命令快捷处理（如 /resume <task_id>）
+- 路由规则仅用 channel 做简单匹配（未来可按用户/意图分发tonot同 runtime）
+- support / 前缀'scommand快捷process（如 /resume <task_id>）
 """
 
 from typing import Any, Awaitable, Callable, Dict, Optional
@@ -20,17 +20,17 @@ from arh.gateway.session_store import SessionInfo, SessionStore
 logger = get_logger(__name__)
 
 
-# Runtime 调用签名：async (request_dict) → reply_text
+# Runtime callsign：async (request_dict) → reply_text
 RuntimeDispatchFn = Callable[[Dict[str, Any]], Awaitable[Optional[str]]]
-# 命令处理签名：async (message, session, args_str) → reply_text
+# commandprocesssign：async (message, session, args_str) → reply_text
 CommandHandlerFn = Callable[[UnifiedMessage, SessionInfo, str], Awaitable[Optional[str]]]
 
 
 class MessageRouter:
     """消息路由器
 
-    把 Gateway 收到的 UnifiedMessage 分发到对应的 Runtime。
-    目前只支持单 Runtime（default），后续可扩展多 Runtime 分流。
+    把 Gateway 收to's UnifiedMessage 分发to对应's Runtime。
+    目前只support单 Runtime（default），后续可扩展多 Runtime 分流。
     """
 
     def __init__(
@@ -45,7 +45,7 @@ class MessageRouter:
         self._command_handlers: Dict[str, CommandHandlerFn] = {}  # "/resume" → fn
 
     def set_default_runtime(self, dispatch_fn: RuntimeDispatchFn) -> None:
-        """注册默认 Runtime 的 dispatch 函数"""
+        """注册默认 Runtime 's dispatch function"""
         self._default_runtime = dispatch_fn
 
     def register_route(self, channel: str, dispatch_fn: RuntimeDispatchFn) -> None:
@@ -53,23 +53,23 @@ class MessageRouter:
         self._routes[channel] = dispatch_fn
 
     def register_command(self, prefix: str, handler: CommandHandlerFn) -> None:
-        """注册 / 前缀命令处理器
+        """注册 / 前缀commandprocess器
 
         Args:
-            prefix: 命令前缀（如 "/resume"，必须以 / 开头）
+            prefix: command前缀（如 "/resume"，required以 / 开头）
             handler: async (message, session, args_str) → reply
         """
         if not prefix.startswith("/"):
             prefix = "/" + prefix
         self._command_handlers[prefix] = handler
-        logger.info(f"[Router] 注册命令 {prefix}")
+        logger.info(f"[Router] Registering command {prefix}")
 
     def _resolve_runtime(self, message: UnifiedMessage) -> Optional[RuntimeDispatchFn]:
         fn = self._routes.get(message.channel)
         return fn or self._default_runtime
 
     def _match_command(self, content: str):
-        """如果 content 以注册的命令前缀开头，返回 (handler, args_str)；否则 None"""
+        """if content 以注册'scommand前缀开头，return (handler, args_str)；not则 None"""
         stripped = content.strip()
         if not stripped.startswith("/"):
             return None
@@ -81,48 +81,48 @@ class MessageRouter:
         return None
 
     async def dispatch(self, message: UnifiedMessage) -> Optional[str]:
-        """处理一条消息，返回回复文本
+        """process一条消息，return回复文本
 
         流程：
-        1. 归一化检查（message 已是 UnifiedMessage，跳过）
-        2. 会话解析
-        3. 安全检查
-        4. / 命令前缀检查 → 走 command handler
-        5. 否则构建 request 字典，调用 Runtime
+        1. 归一化check（message 已is UnifiedMessage，skip）
+        2. 会话parse
+        3. 安全check
+        4. / command前缀check → 走 command handler
+        5. not则构建 request dict，call Runtime
         """
         logger.info(
-            f"[Router] 收到消息 [{message.channel}] {message.user_id}: "
+            f"[Router] 收to消息 [{message.channel}] {message.user_id}: "
             f"{message.content[:100]}"
         )
 
-        # 1. 安全检查
+        # 1. 安全check
         decision = self._security.check(message)
         if not decision.allowed:
-            logger.info(f"[Router] 安全检查拒绝: {decision.reason}")
+            logger.info(f"[Router] 安全check拒绝: {decision.reason}")
             return decision.reply_on_deny  # 可能为 None
 
-        # 2. 会话解析
+        # 2. 会话parse
         session: SessionInfo = self._session_store.resolve(message)
         logger.debug(
             f"[Router] 会话: {session.session_id} conv={session.conversation_id}"
         )
 
-        # 3. / 命令短路
+        # 3. / command短路
         cmd_match = self._match_command(message.content)
         if cmd_match is not None:
             handler, args = cmd_match
-            logger.info(f"[Router] 命令短路: handler={handler.__name__} args={args[:50]!r}")
+            logger.info(f"[Router] command短路: handler={handler.__name__} args={args[:50]!r}")
             try:
                 return await handler(message, session, args)
             except Exception as e:
-                logger.error(f"[Router] 命令执行失败: {e}", exc_info=True)
-                return f"命令执行失败: {e}"
+                logger.error(f"[Router] commandexecutefailed: {e}", exc_info=True)
+                return f"commandexecutefailed: {e}"
 
-        # 4. 找到目标 Runtime
+        # 4. 找to目标 Runtime
         runtime_dispatch = self._resolve_runtime(message)
         if runtime_dispatch is None:
-            logger.error("[Router] 未注册任何 Runtime，无法处理消息")
-            return "系统未初始化 Agent Runtime。"
+            logger.error("[Router] 未注册任何 Runtime，无法process消息")
+            return "system未initialization Agent Runtime。"
 
         # 5. 构建 request 并派发
         request = {
@@ -133,5 +133,5 @@ class MessageRouter:
             reply = await runtime_dispatch(request)
             return reply
         except Exception as e:
-            logger.error(f"[Router] Runtime 派发失败: {e}", exc_info=True)
-            return f"内部错误: {e}"
+            logger.error(f"[Router] Runtime 派发failed: {e}", exc_info=True)
+            return f"内部error: {e}"

@@ -309,11 +309,11 @@ async def test_skill_extractor_warnings_demoted():
 
     src = inspect.getsource(se)
     # 这三条原来都是 warning，应改成 debug
-    assert "logger.warning(\"[SkillExtractor] frontmatter 格式不合法\")" not in src
-    assert "logger.warning(\"[SkillExtractor] frontmatter 缺 name\")" not in src
+    assert "logger.warning(\"[SkillExtractor] frontmatter format invalid\")" not in src
+    assert "logger.warning(\"[SkillExtractor] frontmatter missing name\")" not in src
     # debug 版本必须存在
-    assert "logger.debug(\"[SkillExtractor] frontmatter 格式不合法\")" in src
-    assert "logger.debug(\"[SkillExtractor] frontmatter 缺 name\")" in src
+    assert "logger.debug(\"[SkillExtractor] frontmatter format invalid\")" in src
+    assert "logger.debug(\"[SkillExtractor] frontmatter missing name\")" in src
 
 
 @pytest.mark.asyncio

@@ -1,19 +1,19 @@
 """
 OpenAI LLM 提供商（流式聚合版）
 
-支持 GPT-3.5/4 及兼容接口（如 DeepSeek、通义千问、OpenRouter 等）。
-支持 Function Calling（工具调用）。
+support GPT-3.5/4 及兼容interface（如 DeepSeek、通义千问、OpenRouter 等）。
+support Function Calling（toolcall）。
 
-超时策略（参考 OpenHarness）：
-- 始终 stream=True（避免非流式的"整包等待"撞上硬 deadline）
-- first_chunk_timeout: 从发请求到首个 chunk 到达的最大等待时间（默认 60s）
-- idle_timeout: 相邻两个 chunk 之间的最大间隔（默认 45s）
-- hard_deadline: 整个请求的绝对硬上限（默认 600s = 10 分钟）
+timeout策略 (reference OpenHarness）：
+- 始终 stream=True（避免非流式's"整包wait"撞上硬 deadline）
+- first_chunk_timeout: from发requestto首个 chunk to达's最大waittime（默认 60s）
+- idle_timeout: 相邻两个 chunk 之间's最大间隔（默认 45s）
+- hard_deadline: 整个request's绝对硬上限（默认 600s = 10 分钟）
 
 这样一来：
-- 短回复：几秒内就收到首 chunk，秒级完成
-- 长回复（如写 10KB markdown）：只要上游持续吐字，就不会超时
-- 真正的断流：在 idle_timeout 内触发，走重试链路
+- 短回复：几秒内就收to首 chunk，秒级complete
+- 长回复（如写 10KB markdown）：只要上游持续吐字，就not会timeout
+- True正's断流：in idle_timeout 内触发，走retry链路
 """
 
 import asyncio
@@ -30,8 +30,8 @@ logger = get_logger(__name__)
 class OpenAIProvider(BaseLLMProvider):
     """OpenAI API 提供商（流式聚合实现）
 
-    对外仍然是 chat() -> LLMResponse 接口，但内部已经切换到 stream=True
-    按 chunk 聚合返回，避免长响应被 90s deadline 杀死。
+    对外仍然is chat() -> LLMResponse interface，但内部已经切换to stream=True
+    按 chunk 聚合return，避免长response被 90s deadline 杀死。
     """
 
     provider_name = "openai"
@@ -44,18 +44,18 @@ class OpenAIProvider(BaseLLMProvider):
         max_tokens: Optional[int] = None,
         tools: Optional[List[Dict[str, Any]]] = None,
     ) -> LLMResponse:
-        """调用 OpenAI Chat API（stream=True 内部聚合）"""
+        """call OpenAI Chat API（stream=True 内部聚合）"""
         model = model or self.model
         temperature = temperature if temperature is not None else self.temperature
         max_tokens = max_tokens or self.max_tokens
 
-        # 超时参数
+        # timeoutparameter
         first_chunk_timeout = float(self.config.get("first_chunk_timeout", 60))
         idle_timeout = float(self.config.get("idle_timeout", 45))
         hard_deadline = float(self.config.get("hard_deadline", 600))
         http_connect_timeout = float(self.config.get("connect_timeout", 15))
 
-        # 是否启用 stream：默认 True（显式关掉才走旧路径）
+        # isnotenable stream：默认 True（显式关掉才走旧path）
         use_stream = bool(self.config.get("stream", True))
 
         if not use_stream:
@@ -78,22 +78,22 @@ class OpenAIProvider(BaseLLMProvider):
                 timeout=hard_deadline,
             )
         except TimeoutError:
-            # 内层自己抛出的 TimeoutError（首包/chunk 间超时）：保留原消息
+            # 内层自己raise's TimeoutError（首包/chunk 间timeout）：保留原消息
             raise
         except asyncio.TimeoutError as e:
-            logger.error(f"[OpenAI] 超过硬 deadline ({hard_deadline}s)")
-            raise TimeoutError(f"LLM 调用超过硬时限 {hard_deadline}s") from e
+            logger.error(f"[OpenAI] 超ed硬 deadline ({hard_deadline}s)")
+            raise TimeoutError(f"LLM call超ed硬时限 {hard_deadline}s") from e
         except ImportError as e:
-            raise ImportError(f"请安装 openai 包: pip install openai（原始错误: {e}）")
+            raise ImportError(f"请安装 openai 包: pip install openai（原始error: {e}）")
         except Exception as e:
             error_str = str(e)
             if "401" in error_str or "Authentication" in error_str or "invalid api key" in error_str.lower():
-                logger.error(f"[OpenAI] API 认证失败: {e}")
-                raise PermissionError(f"LLM API 认证失败，请检查 API Key 是否正确。错误详情: {e}") from e
-            logger.error(f"[OpenAI] API 调用失败: {type(e).__name__}: {e}")
+                logger.error(f"[OpenAI] API 认证failed: {e}")
+                raise PermissionError(f"LLM API 认证failed，请check API Key isnot正确。error详情: {e}") from e
+            logger.error(f"[OpenAI] API callfailed: {type(e).__name__}: {e}")
             raise
 
-    # ---------- 流式主路径 ----------
+    # ---------- 流式主path ----------
     async def _chat_streaming(
         self,
         messages: List[Dict[str, Any]],
@@ -108,7 +108,7 @@ class OpenAIProvider(BaseLLMProvider):
         from openai import AsyncOpenAI
         import httpx
 
-        # httpx 层 read timeout 放宽到 idle_timeout + 5s，避免底层提前断
+        # httpx 层 read timeout 放宽to idle_timeout + 5s，避免底层提前断
         http_client = httpx.AsyncClient(
             timeout=httpx.Timeout(idle_timeout + 5, connect=connect_timeout),
         )
@@ -129,8 +129,8 @@ class OpenAIProvider(BaseLLMProvider):
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
-            # 部分 provider（Kimi/MiniMax）在 tool_calls 流中对 stream_options 报错
-            # 先去掉 usage include 以保兼容；usage 会从最后一个空 choices chunk 拿
+            # 部分 provider（Kimi/MiniMax）in tool_calls 流中对 stream_options 报错
+            # 先去掉 usage include 以保兼容；usage 会from最后一个None choices chunk 拿
             kwargs.pop("stream_options", None)
 
         t_start = time.monotonic()
@@ -142,14 +142,14 @@ class OpenAIProvider(BaseLLMProvider):
         usage_data = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         resolved_model = model
 
-        # 发起流式请求
+        # 发起流式request
         stream = await client.chat.completions.create(**kwargs)
 
         first_chunk_received = False
         try:
             chunk_iter = stream.__aiter__()
             while True:
-                # 选超时阈值：首 chunk 更宽松
+                # 选timeout阈value：首 chunk 更宽松
                 this_timeout = first_chunk_timeout if not first_chunk_received else idle_timeout
                 try:
                     chunk = await asyncio.wait_for(chunk_iter.__anext__(), timeout=this_timeout)
@@ -159,13 +159,13 @@ class OpenAIProvider(BaseLLMProvider):
                     phase = "首包" if not first_chunk_received else "chunk 间"
                     thresh = this_timeout
                     raise TimeoutError(
-                        f"LLM 流式{phase}超时（>{thresh}s 无数据）"
+                        f"LLM 流式{phase}timeout（>{thresh}s 无数据）"
                     )
 
                 first_chunk_received = True
                 t_last_chunk = time.monotonic()
 
-                # 一些 provider 在尾部会送一个没有 choices 的 usage-only chunk
+                # 一些 provider in尾部会送一个没有 choices 's usage-only chunk
                 if not chunk.choices:
                     usage = getattr(chunk, "usage", None)
                     if usage is not None:
@@ -191,7 +191,7 @@ class OpenAIProvider(BaseLLMProvider):
                 if content_piece:
                     collected_content += content_piece
 
-                # 工具调用增量（按 index 累积 id/name/arguments）
+                # toolcall增量（按 index 累积 id/name/arguments）
                 tc_deltas = getattr(delta, "tool_calls", None) or []
                 for tc_delta in tc_deltas:
                     idx = getattr(tc_delta, "index", 0) or 0
@@ -207,7 +207,7 @@ class OpenAIProvider(BaseLLMProvider):
                         if getattr(fn, "arguments", None):
                             entry["arguments"] += fn.arguments
 
-                # 某些 provider 在中间就带 usage
+                # 某些 provider in中间就带 usage
                 chunk_usage = getattr(chunk, "usage", None)
                 if chunk_usage is not None:
                     usage_data = {
@@ -228,11 +228,11 @@ class OpenAIProvider(BaseLLMProvider):
             except Exception:
                 pass
 
-        # 没有拿到任何 chunk 视为 malformed（走重试）
+        # 没有拿to任何 chunk 视为 malformed（走retry）
         if not first_chunk_received:
             from arh.llm.response_validator import MalformedResponseError
             raise MalformedResponseError(
-                f"[OpenAI] 流式响应未收到任何数据 (model={model})", raw=None
+                f"[OpenAI] 流式response未收to任何数据 (model={model})", raw=None
             )
 
         # 组装 ToolCall
@@ -240,8 +240,8 @@ class OpenAIProvider(BaseLLMProvider):
         for idx in sorted(collected_tool_calls.keys()):
             tc = collected_tool_calls[idx]
             if not tc.get("name"):
-                # 跳过 phantom（空 name）tool_call
-                logger.warning(f"[OpenAI] 跳过空 name tool_call: {tc!r}")
+                # skip phantom（None name）tool_call
+                logger.warning(f"[OpenAI] skipNone name tool_call: {tc!r}")
                 continue
             tool_calls.append(ToolCall(
                 id=tc.get("id") or f"call_{idx}",
@@ -249,7 +249,7 @@ class OpenAIProvider(BaseLLMProvider):
                 arguments=tc.get("arguments") or "{}",
             ))
 
-        # 如果 total_tokens 没拿到，用 prompt + completion 估算
+        # if total_tokens 没拿to，用 prompt + completion 估算
         if usage_data.get("total_tokens", 0) == 0:
             usage_data["total_tokens"] = (
                 usage_data.get("prompt_tokens", 0)
@@ -258,7 +258,7 @@ class OpenAIProvider(BaseLLMProvider):
 
         elapsed = time.monotonic() - t_start
         logger.info(
-            f"[OpenAI] stream 完成: {elapsed:.1f}s, "
+            f"[OpenAI] stream complete: {elapsed:.1f}s, "
             f"content={len(collected_content)}字, tools={len(tool_calls)}, "
             f"tokens={usage_data.get('total_tokens', 0)}"
         )
@@ -271,7 +271,7 @@ class OpenAIProvider(BaseLLMProvider):
             tool_calls=tool_calls,
         )
 
-    # ---------- 非流式兜底路径（保留兼容） ----------
+    # ---------- 非流式兜底path（保留兼容） ----------
     async def _chat_nonstream(
         self,
         messages: List[Dict[str, Any]],

@@ -1,8 +1,8 @@
 """
 FastAPI Web 服务集成
 
-将 FastAPI 集成到 gateway 层，与 IM 通道共存于同一进程，
-提供 RESTful API 端点供外部调用和 Web 端管理。
+将 FastAPI 集成to gateway 层，with IM 通道共存于同一process，
+提供 RESTful API 端点供外部calland Web 端管理。
 """
 
 from typing import Any, Dict, List, Optional
@@ -17,7 +17,7 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 
-# ---- 请求/响应模型 ----
+# ---- request/response模型 ----
 
 class SearchRequest(APIModel):
     query: str
@@ -74,7 +74,7 @@ class PersonaUpdateRequest(APIModel):
 # ---- FastAPI 应用 ----
 
 def create_app() -> FastAPI:
-    """创建 FastAPI 应用实例"""
+    """create FastAPI 应用instance"""
     app = FastAPI(
         title="ARH - AI Research Helper",
         description="AI 科研助手 API 服务",
@@ -101,17 +101,17 @@ def _register_routes(app: FastAPI) -> None:
 
     @app.get("/")
     async def root():
-        """根路径重定向到 API 文档"""
+        """根path重定向to API 文档"""
         return RedirectResponse(url="/docs")
 
     @app.get("/api/health")
     async def health_check():
-        """健康检查"""
+        """健康check"""
         return {"status": "ok", "service": "ARH"}
 
     @app.post("/api/search")
     async def search_papers(req: SearchRequest):
-        """搜索论文"""
+        """search论文"""
         from arh.research.recommender import recommender
         papers = await recommender.recommend_papers(
             query=req.query, field=req.field, limit=req.limit
@@ -140,7 +140,7 @@ def _register_routes(app: FastAPI) -> None:
 
     @app.post("/api/analyze")
     async def analyze_paper(req: PaperAnalyzeRequest):
-        """解析论文"""
+        """parse论文"""
         from arh.research.analyzer import paper_analyzer
         result = await paper_analyzer.analyze(
             paper_url=req.url, title=req.title, abstract=req.abstract
@@ -172,16 +172,16 @@ def _register_routes(app: FastAPI) -> None:
         nlu = get_nlu()
         parsed = nlu.parse(req.message)
 
-        # 搜索论文意图
+        # search论文意图
         if parsed.intent == Intent.SEARCH_PAPER:
             query = parsed.params.get("query", "")
             if query:
                 from arh.research.recommender import recommender
                 results = await recommender.recommend_papers(query=query)
                 if results:
-                    reply_parts = [f"搜索结果（共 {len(results)} 篇）："]
+                    reply_parts = [f"search结果（共 {len(results)} 篇）："]
                     for i, r in enumerate(results, 1):
-                        title = r.get("title", "无标题")
+                        title = r.get("title", "无title")
                         url = r.get("url", "")
                         authors = r.get("authors", [])
                         published = r.get("published", "")
@@ -192,7 +192,7 @@ def _register_routes(app: FastAPI) -> None:
                             author_str = ", ".join(authors[:3])
                             if len(authors) > 3:
                                 author_str += " 等"
-                            reply_parts.append(f"   作者: {author_str}")
+                            reply_parts.append(f"   author: {author_str}")
                         if published:
                             reply_parts.append(f"   发布: {published[:10]}")
                         if url:
@@ -201,11 +201,11 @@ def _register_routes(app: FastAPI) -> None:
                             short_abstract = abstract[:200] + "..." if len(abstract) > 200 else abstract
                             reply_parts.append(f"   摘要: {short_abstract}")
                         if source == "arxiv_live":
-                            reply_parts.append("   [实时搜索结果]")
+                            reply_parts.append("   [实时search结果]")
                     return {"reply": "\n".join(reply_parts)}
                 else:
-                    return {"reply": "未找到相关论文。建议尝试更具体的关键词，如英文术语。"}
-            return {"reply": "请提供搜索关键词。"}
+                    return {"reply": "未找to相关论文。建议尝试更具体's关key词，如英文术语。"}
+            return {"reply": "请提供search关key词。"}
 
         # 简单对话走 LLM
         if parsed.intent == Intent.CHAT:
@@ -229,17 +229,17 @@ def _register_routes(app: FastAPI) -> None:
                     ctx.add_message("assistant", response.content)
                     return {"reply": response.content}
             except Exception as e:
-                logger.error(f"API 对话失败: {e}")
-                return {"reply": "对话服务暂不可用，请配置 LLM。"}
+                logger.error(f"API 对话failed: {e}")
+                return {"reply": "对话服务暂not可用，请config LLM。"}
 
-        # 非对话意图返回提示
+        # 非对话意图return提示
         return {
-            "reply": f"识别到意图: {parsed.intent.value}，请使用对应的 API 端点获取更详细的结果。"
+            "reply": f"识别to意图: {parsed.intent.value}，请使用对应's API 端点get更详细's结果。"
         }
 
     @app.get("/api/crawl")
-    async def trigger_crawl(platform: str = Query("", description="指定平台，空则全部")):
-        """触发爬取任务"""
+    async def trigger_crawl(platform: str = Query("", description="指定平台，None则全部")):
+        """触发爬取task"""
         from arh.crawler.scheduler import crawl_scheduler
         if platform:
             results = await crawl_scheduler.crawl_one(platform)
@@ -251,18 +251,18 @@ def _register_routes(app: FastAPI) -> None:
 
     @app.get("/api/config")
     async def get_current_config():
-        """获取当前配置（隐藏敏感信息）"""
+        """getwhen前config（hide敏感info）"""
         from arh.core.config import get_config
         config = get_config()
         safe_config = config.model_dump()
-        # 隐藏 API 密钥
+        # hide API key
         if safe_config.get("llm", {}).get("api_key"):
             safe_config["llm"]["api_key"] = "***"
         return safe_config
 
     @app.put("/api/config")
     async def update_config(req: ConfigUpdateRequest):
-        """更新用户配置"""
+        """update用户config"""
         from arh.data.database import DatabaseManager
         from arh.data.repository import UserConfigRepository
         from arh.core.config import get_config as get_arh_config
@@ -280,14 +280,14 @@ def _register_routes(app: FastAPI) -> None:
                 config = repo.get_or_create("api_user")
                 return {"status": "ok", "keywords": config.keywords, "focus_areas": config.focus_areas}
         except Exception as e:
-            logger.error(f"更新配置失败: {e}")
+            logger.error(f"updateconfigfailed: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
     # ---- 对话管理 API ----
 
     @app.get("/api/conversations")
     async def list_conversations(session_id: str = Query(..., description="会话标识")):
-        """列出指定会话的所有对话"""
+        """column出指定会话's所有对话"""
         from arh.data.conversation import conversation_manager
         try:
             convs = conversation_manager.list_conversations(session_id)
@@ -304,7 +304,7 @@ def _register_routes(app: FastAPI) -> None:
                 ]
             }
         except Exception as e:
-            logger.error(f"列出对话失败: {e}")
+            logger.error(f"column出对话failed: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
     @app.post("/api/conversations")
@@ -319,12 +319,12 @@ def _register_routes(app: FastAPI) -> None:
             )
             return {"status": "ok", "conversation_id": conv_id}
         except Exception as e:
-            logger.error(f"创建对话失败: {e}")
+            logger.error(f"create对话failed: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
     @app.post("/api/conversations/switch")
     async def switch_conversation(req: ConversationSwitchRequest):
-        """切换到指定对话"""
+        """切换to指定对话"""
         from arh.data.conversation import conversation_manager
         try:
             success = conversation_manager.switch_conversation(
@@ -334,11 +334,11 @@ def _register_routes(app: FastAPI) -> None:
             if success:
                 return {"status": "ok", "conversation_id": req.conversation_id}
             else:
-                raise HTTPException(status_code=404, detail="对话不存在或不属于该会话")
+                raise HTTPException(status_code=404, detail="对话not存inornot属于该会话")
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"切换对话失败: {e}")
+            logger.error(f"切换对话failed: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
     @app.delete("/api/conversations/{conversation_id}")
@@ -346,7 +346,7 @@ def _register_routes(app: FastAPI) -> None:
         conversation_id: str,
         session_id: str = Query(..., description="会话标识"),
     ):
-        """删除指定对话"""
+        """delete指定对话"""
         from arh.data.conversation import conversation_manager
         try:
             success = conversation_manager.delete_conversation(
@@ -356,18 +356,18 @@ def _register_routes(app: FastAPI) -> None:
             if success:
                 return {"status": "ok"}
             else:
-                raise HTTPException(status_code=404, detail="对话不存在或不属于该会话")
+                raise HTTPException(status_code=404, detail="对话not存inornot属于该会话")
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"删除对话失败: {e}")
+            logger.error(f"delete对话failed: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
     # ---- 人格管理 API ----
 
     @app.get("/api/personas")
     async def list_personas():
-        """列出所有人格"""
+        """column出所有人格"""
         from arh.interaction.persona import persona_manager
         try:
             personas = persona_manager.list_all()
@@ -383,12 +383,12 @@ def _register_routes(app: FastAPI) -> None:
                 ]
             }
         except Exception as e:
-            logger.error(f"列出生格失败: {e}")
+            logger.error(f"column出生格failed: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
     @app.post("/api/personas")
     async def create_persona(req: PersonaCreateRequest):
-        """创建自定义人格"""
+        """create自定义人格"""
         from arh.interaction.persona import persona_manager
         try:
             persona = persona_manager.create(
@@ -400,16 +400,16 @@ def _register_routes(app: FastAPI) -> None:
             if persona:
                 return {"status": "ok", "id": persona.id}
             else:
-                raise HTTPException(status_code=400, detail="创建人格失败")
+                raise HTTPException(status_code=400, detail="create人格failed")
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"创建人格失败: {e}")
+            logger.error(f"create人格failed: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
     @app.put("/api/personas/{persona_id}")
     async def update_persona(persona_id: str, req: PersonaUpdateRequest):
-        """更新人格"""
+        """update人格"""
         from arh.interaction.persona import persona_manager
         try:
             updates = {}
@@ -421,15 +421,15 @@ def _register_routes(app: FastAPI) -> None:
                 updates["description"] = req.description
 
             if not updates:
-                raise HTTPException(status_code=400, detail="没有更新内容")
+                raise HTTPException(status_code=400, detail="没有update内容")
 
             success = persona_manager.update(persona_id, **updates)
             if success:
                 return {"status": "ok"}
             else:
-                raise HTTPException(status_code=404, detail="人格不存在")
+                raise HTTPException(status_code=404, detail="人格not存in")
         except HTTPException:
             raise
         except Exception as e:
-            logger.error(f"更新人格失败: {e}")
+            logger.error(f"update人格failed: {e}")
             raise HTTPException(status_code=500, detail=str(e))

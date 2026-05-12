@@ -1,21 +1,21 @@
 """
-PreDispatchHook — LLM 调用前的短路钩子
+PreDispatchHook — LLM call前's短路钩子
 
-在 dispatch_stream 把消息发给 LLM 之前，先尝试用更便宜的方式直接给出答案：
+in dispatch_stream 把消息发给 LLM 之前，先尝试用更便宜's方式直接给出答案：
 
-1. PluginShortCircuit  — 插件 handler 直接命中，返回 reply
-2. IntentShortCircuit  — NLU 解析出明确意图（搜论文/分析/趋势），调用业务模块直接给结果
+1. PluginShortCircuit  — 插件 handler 直接命中，return reply
+2. IntentShortCircuit  — NLU parse出明确意图（搜论文/分析/趋势），call业务module直接给结果
 
-这是从原 Pipeline 的 PluginDispatchStage / NLUStage / IntentHandleStage 迁移而来。
-原 Pipeline 仅服务于非流式 dispatch()，对实际用户使用的流式路径（dispatch_stream）完全无效。
-本模块把它们提升为流式路径的一等公民。
+这isfrom原 Pipeline 's PluginDispatchStage / NLUStage / IntentHandleStage 迁移而来。
+原 Pipeline 仅服务于非流式 dispatch()，对实际用户使用's流式path（dispatch_stream）完全无效。
+本module把它们提升为流式path's一等公民。
 
 设计：
-- 每个 Hook 是 async 函数 `(message, session) -> Optional[str]`
-  - 返回 str → 短路命中，dispatch_stream 直接 yield TextComplete + StreamEnd
-  - 返回 None → 不命中，继续走 LLM 路径
+- 每个 Hook is async function `(message, session) -> Optional[str]`
+  - return str → 短路命中，dispatch_stream 直接 yield TextComplete + StreamEnd
+  - return None → not命中，continue走 LLM path
 - Hook 之间按注册顺序短路（第一个命中就停）
-- 异常被吞，仅记日志（hook 不应阻塞主流程）
+- exception被吞，仅记log（hook not应阻塞主流程）
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ PreDispatchHook = Callable[[UnifiedMessage, Any], Awaitable[Optional[str]]]
 async def plugin_dispatch_hook(message: UnifiedMessage, session: Any) -> Optional[str]:
     """让 plugins 看一眼这条消息，命中就直接回复。
 
-    迁移自旧 Pipeline 的 PluginDispatchStage。
+    迁移自旧 Pipeline 's PluginDispatchStage。
     """
     try:
         from arh.core.plugin import plugin_loader
@@ -54,17 +54,17 @@ async def plugin_dispatch_hook(message: UnifiedMessage, session: Any) -> Optiona
     try:
         return await plugin_loader.dispatch_message(message_dict)
     except Exception as e:
-        logger.warning(f"[PreDispatch.plugin] 异常被吞: {e}")
+        logger.warning(f"[PreDispatch.plugin] exception被吞: {e}")
         return None
 
 
 async def intent_handle_hook(message: UnifiedMessage, session: Any) -> Optional[str]:
-    """NLU + IntentHandle 短路：清晰的科研意图直接走业务模块。
+    """NLU + IntentHandle 短路：清晰's科研意图直接走业务module。
 
-    迁移自旧 Pipeline 的 NLUStage + IntentHandleStage。
+    迁移自旧 Pipeline 's NLUStage + IntentHandleStage。
 
-    仅当 NLU 置信度高（>= 0.7）且意图在已知列表里时短路；
-    否则交给 LLM 处理（CHAT 意图永远不短路）。
+    仅when NLU 置信度高（>= 0.7）且意图in已知columntable里时短路；
+    not则交给 LLM process（CHAT 意图永远not短路）。
     """
     try:
         from arh.interaction.nlu import get_nlu, Intent
@@ -74,7 +74,7 @@ async def intent_handle_hook(message: UnifiedMessage, session: Any) -> Optional[
     try:
         intent = get_nlu().parse(message.content)
     except Exception as e:
-        logger.warning(f"[PreDispatch.intent] NLU 失败: {e}")
+        logger.warning(f"[PreDispatch.intent] NLU failed: {e}")
         return None
 
     if intent is None or intent.confidence < 0.7:
@@ -84,7 +84,7 @@ async def intent_handle_hook(message: UnifiedMessage, session: Any) -> Optional[
         if intent.intent == Intent.SEARCH_PAPER:
             query = intent.params.get("query", "")
             if not query:
-                return "请提供搜索关键词。"
+                return "请提供search关key词。"
             from arh.research.recommender import recommender
             results = await recommender.recommend_papers(query=query)
             return _format_search_results(query, results)
@@ -114,10 +114,10 @@ async def intent_handle_hook(message: UnifiedMessage, session: Any) -> Optional[
             return await trend_tracker.analyze_trend(field)
     except Exception as e:
         logger.warning(
-            f"[PreDispatch.intent] {intent.intent.value} 处理异常: {e}",
+            f"[PreDispatch.intent] {intent.intent.value} processexception: {e}",
             exc_info=True,
         )
-        # 异常时不短路，让 LLM 兜底处理
+        # exception时not短路，让 LLM 兜底process
         return None
 
     return None
@@ -125,10 +125,10 @@ async def intent_handle_hook(message: UnifiedMessage, session: Any) -> Optional[
 
 def _format_search_results(query: str, results: list) -> str:
     if not results:
-        return f"未找到与「{query}」相关的论文。建议尝试更具体的关键词，如英文术语。"
-    parts = [f"搜索「{query}」的结果（共 {len(results)} 篇）："]
+        return f"未找towith「{query}」相关's论文。建议尝试更具体's关key词，如英文术语。"
+    parts = [f"search「{query}」's结果（共 {len(results)} 篇）："]
     for i, r in enumerate(results, 1):
-        title = r.get("title", "无标题")
+        title = r.get("title", "无title")
         url = r.get("url", "")
         authors = r.get("authors", []) or []
         published = r.get("published", "")
@@ -139,7 +139,7 @@ def _format_search_results(query: str, results: list) -> str:
             shown = ", ".join(authors[:3])
             if len(authors) > 3:
                 shown += " 等"
-            parts.append(f"   作者: {shown}")
+            parts.append(f"   author: {shown}")
         if published:
             parts.append(f"   发布: {published[:10]}")
         if url:
@@ -148,7 +148,7 @@ def _format_search_results(query: str, results: list) -> str:
             short = abstract[:200] + "..." if len(abstract) > 200 else abstract
             parts.append(f"   摘要: {short}")
         if source == "arxiv_live":
-            parts.append("   [实时搜索结果]")
+            parts.append("   [实时search结果]")
     return "\n".join(parts)
 
 
@@ -161,10 +161,10 @@ _default_hooks: List[PreDispatchHook] = [
 
 
 def get_default_hooks() -> List[PreDispatchHook]:
-    """获取默认短路 hook 链（按顺序）。
+    """get默认短路 hook 链（按顺序）。
 
-    调用方拿到的是引用，可以 `.append(my_hook)` 自定义扩展。
-    Runtime 启动时读取一次，之后修改不会生效。
+    call方拿to'sis引用，可以 `.append(my_hook)` 自定义扩展。
+    Runtime start时read一次，之后修改not会生效。
     """
     return _default_hooks
 
@@ -174,15 +174,15 @@ async def run_hooks(
     message: UnifiedMessage,
     session: Any,
 ) -> Optional[str]:
-    """按顺序跑 hook 链，第一个返回非 None 的即短路 reply。
+    """按顺序跑 hook 链，第一个return非 None 's即短路 reply。
 
-    hook 异常会被吞掉（已经在每个 hook 内部 catch），保证主流程稳健。
+    hook exception会被吞掉（已经in每个 hook 内部 catch），保证主流程稳健。
     """
     for hook in hooks:
         try:
             result = await hook(message, session)
         except Exception as e:
-            logger.warning(f"[PreDispatch] hook {hook.__name__} 抛异常: {e}")
+            logger.warning(f"[PreDispatch] hook {hook.__name__} 抛exception: {e}")
             continue
         if result is not None:
             logger.info(

@@ -1,12 +1,12 @@
 """
-StreamEvent — Agent 执行过程的流式事件
+StreamEvent — Agent executeed程's流式事件
 
 参考 OpenHarness engine/stream_events.py、OpenClaw stream.ts、
-Claude Code StreamingToolExecutor 的事件模型。
+Claude Code StreamingToolExecutor 's事件模型。
 
-所有事件都是 dataclass，统一父类 StreamEvent 便于类型标注。
+所有事件都is dataclass，统一父class StreamEvent 便于class型标注。
 
-AgentLoop / AgentRuntime 的 stream 方法 yield 这些事件，
+AgentLoop / AgentRuntime 's stream method yield 这些事件，
 Gateway / CLI / WebSocket 订阅并实时渲染。
 """
 
@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 
 
 class StreamEventKind(str, Enum):
-    """事件类型枚举（便于 switch-case 式分发）"""
+    """事件class型枚举（便于 switch-case 式分发）"""
     STREAM_START = "stream_start"
     STREAM_END = "stream_end"
 
@@ -47,9 +47,9 @@ class StreamEventKind(str, Enum):
 
 @dataclass
 class StreamEvent:
-    """所有事件的基类"""
+    """所有事件's基class"""
     kind: StreamEventKind
-    # 可选字段（各子类按需填充）
+    # optionalfield（各子class按需pad）
     timestamp: float = 0.0
 
     def __post_init__(self):
@@ -58,7 +58,7 @@ class StreamEvent:
             self.timestamp = time.time()
 
     def to_dict(self) -> Dict[str, Any]:
-        """序列化为 dict（方便 WebSocket/JSON 传输）"""
+        """序column化为 dict（方便 WebSocket/JSON 传输）"""
         from dataclasses import asdict
         d = asdict(self)
         # Enum 转 str
@@ -67,11 +67,11 @@ class StreamEvent:
         return d
 
 
-# ---- 具体事件类型 ----
+# ---- 具体事件class型 ----
 
 @dataclass
 class StreamStart(StreamEvent):
-    """Agent 执行开始"""
+    """Agent executestart"""
     kind: StreamEventKind = StreamEventKind.STREAM_START
     session_id: str = ""
     runtime_id: str = ""
@@ -80,7 +80,7 @@ class StreamStart(StreamEvent):
 
 @dataclass
 class StreamEnd(StreamEvent):
-    """Agent 执行结束"""
+    """Agent executeend"""
     kind: StreamEventKind = StreamEventKind.STREAM_END
     total_turns: int = 0
     total_tool_calls: int = 0
@@ -90,24 +90,24 @@ class StreamEnd(StreamEvent):
 
 @dataclass
 class TextDelta(StreamEvent):
-    """LLM 生成的文本增量（流式输出用）"""
+    """LLM generate's文本增量（流式output用）"""
     kind: StreamEventKind = StreamEventKind.TEXT_DELTA
     delta: str = ""
 
 
 @dataclass
 class TextComplete(StreamEvent):
-    """LLM 完整文本（最终 reply 或某轮完整输出）
+    """LLM 完整文本（最终 reply or某轮完整output）
 
     format 控制渲染器如何展示：
     - "markdown"（默认，LLM 回复）：走 Rich Markdown 渲染
-    - "plain":   纯文本预格式化输出（等宽命令表格、/help、/status 等）
+    - "plain":   纯文本预format化output（等宽commandtable格、/help、/status 等）
     - "ansi":    文本已含 ANSI 码，直接打
 
-    is_amendment 为 True 时表示这是对"已渲染的最终 reply"的追加/补充
-    （例如 artifact 摘要、队列提示），渲染器应以轻量样式（Rule+简洁文字）
-    呈现，而不是再画一个完整的 Panel，避免出现重复回复的观感。
-    此时 text 只应包含"新增的部分"，不要把整段 reply 再塞进来。
+    is_amendment 为 True 时table示这is对"已渲染's最终 reply"'s追加/补充
+    （例如 artifact 摘要、queue提示），渲染器应以轻量样式（Rule+简洁文字）
+    呈现，而notis再画一个完整's Panel，避免出现duplicate回复's观感。
+    此时 text 只应包含"新增's部分"，not要把整段 reply 再塞进来。
     """
     kind: StreamEventKind = StreamEventKind.TEXT_COMPLETE
     text: str = ""
@@ -135,7 +135,7 @@ class LLMCallEnd(StreamEvent):
 
 @dataclass
 class ToolCallStart(StreamEvent):
-    """工具开始执行"""
+    """toolstartexecute"""
     kind: StreamEventKind = StreamEventKind.TOOL_CALL_START
     tool_call_id: str = ""
     tool_name: str = ""
@@ -145,7 +145,7 @@ class ToolCallStart(StreamEvent):
 
 @dataclass
 class ToolCallProgress(StreamEvent):
-    """工具执行中的进度更新（如 exec 的 stdout 片段）"""
+    """toolexecute中's进度update（如 exec 's stdout 片段）"""
     kind: StreamEventKind = StreamEventKind.TOOL_CALL_PROGRESS
     tool_call_id: str = ""
     tool_name: str = ""
@@ -155,17 +155,17 @@ class ToolCallProgress(StreamEvent):
 
 @dataclass
 class ToolCallComplete(StreamEvent):
-    """工具执行成功"""
+    """toolexecutesuccess"""
     kind: StreamEventKind = StreamEventKind.TOOL_CALL_COMPLETE
     tool_call_id: str = ""
     tool_name: str = ""
-    output_preview: str = ""   # 截断后的结果摘要
+    output_preview: str = ""   # 截断后's结果摘要
     duration_ms: int = 0
 
 
 @dataclass
 class ToolCallError(StreamEvent):
-    """工具执行失败"""
+    """toolexecutefailed"""
     kind: StreamEventKind = StreamEventKind.TOOL_CALL_ERROR
     tool_call_id: str = ""
     tool_name: str = ""
@@ -176,21 +176,21 @@ class ToolCallError(StreamEvent):
 
 @dataclass
 class PlanModeEnter(StreamEvent):
-    """进入 Plan 模式（只读工具）"""
+    """进入 Plan mode（只读tool）"""
     kind: StreamEventKind = StreamEventKind.PLAN_MODE_ENTER
     reason: str = ""
 
 
 @dataclass
 class PlanModeExit(StreamEvent):
-    """退出 Plan 模式（用户审批通过，可执行写入工具）"""
+    """退出 Plan mode（用户审批通ed，可executewritetool）"""
     kind: StreamEventKind = StreamEventKind.PLAN_MODE_EXIT
     plan_summary: str = ""
 
 
 @dataclass
 class PlanGateBlocked(StreamEvent):
-    """写入性工具在 Plan 模式下被拦截"""
+    """write性toolin Plan mode下被拦截"""
     kind: StreamEventKind = StreamEventKind.PLAN_GATE_BLOCKED
     tool_name: str = ""
     reason: str = ""
@@ -206,7 +206,7 @@ class MemoryRecall(StreamEvent):
 
 @dataclass
 class Compaction(StreamEvent):
-    """上下文压缩"""
+    """上下文compress"""
     kind: StreamEventKind = StreamEventKind.COMPACTION
     tokens_before: int = 0
     tokens_after: int = 0
@@ -215,7 +215,7 @@ class Compaction(StreamEvent):
 
 @dataclass
 class TurnStart(StreamEvent):
-    """Agent 循环的某一轮开始"""
+    """Agent loop's某一轮start"""
     kind: StreamEventKind = StreamEventKind.TURN_START
     turn: int = 0
 
@@ -229,22 +229,22 @@ class TurnEnd(StreamEvent):
 
 @dataclass
 class AbortEvent(StreamEvent):
-    """任务被用户或系统中止"""
+    """task被用户orsystem中止"""
     kind: StreamEventKind = StreamEventKind.ABORT
     reason: str = ""
 
 
 @dataclass
 class ErrorEvent(StreamEvent):
-    """执行过程中出现的致命错误"""
+    """executeed程中出现's致命error"""
     kind: StreamEventKind = StreamEventKind.ERROR
     message: str = ""
     stage: str = ""   # 哪一步出错（llm_call / tool_exec / pipeline 等）
 
 
-# ---- 类型别名 ----
+# ---- class型别名 ----
 
-AnyStreamEvent = StreamEvent  # 所有子类都继承自 StreamEvent
+AnyStreamEvent = StreamEvent  # 所有子class都继承自 StreamEvent
 
 
 __all__ = [

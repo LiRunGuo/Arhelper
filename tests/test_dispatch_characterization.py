@@ -497,7 +497,7 @@ async def test_dispatch_stream_max_turns_limit(mock_provider, runtime):
     assert finals
     text = finals[-1].text
     assert ("最大轮数" in text or "max_turns" in text or "限制" in text or
-            "最大工具调用" in text), f"final text should mention limit: {text!r}"
+            "最大工具调用" in text or "turn limit" in text), f"final text should mention limit: {text!r}"
 
 
 # ---------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 """
-ArtifactTracker — 本次 dispatch 中创建/修改/删除的产物追踪
+ArtifactTracker — 本次 dispatch 中create/修改/delete's产物追踪
 
-替代旧的 file_ops 机制，提供更结构化的 artifact 信息。
-最终回复时附加摘要，让用户清楚知道"本次确实做了什么"。
+替代旧's file_ops 机制，提供更结构化's artifact info。
+最终回复时附加摘要，让用户清楚知道"本次确实做什么"。
 """
 
 import contextvars
@@ -32,7 +32,7 @@ class Artifact:
 
 @dataclass
 class ArtifactTracker:
-    """单次 dispatch 的产物收集"""
+    """单次 dispatch 's产物收集"""
     artifacts: List[Artifact] = field(default_factory=list)
 
     def add(self, kind: ArtifactKind, path_or_id: str = "", description: str = "", **extra) -> None:
@@ -44,7 +44,7 @@ class ArtifactTracker:
         return len(self.artifacts) == 0
 
     def summary_text(self) -> str:
-        """生成给用户看的摘要"""
+        """generate给用户看's摘要"""
         if self.is_empty():
             return ""
 
@@ -55,12 +55,12 @@ class ArtifactTracker:
 
         lines = []
         kind_label = {
-            ArtifactKind.FILE_CREATED: "📄 创建文件",
-            ArtifactKind.FILE_MODIFIED: "✏️  修改文件",
-            ArtifactKind.FILE_DELETED: "🗑  删除文件",
-            ArtifactKind.PROCESS_SPAWNED: "⚙  启动进程",
-            ArtifactKind.TASK_CREATED: "📝 创建任务",
-            ArtifactKind.TASK_COMPLETED: "✅ 完成任务",
+            ArtifactKind.FILE_CREATED: "📄 createfile",
+            ArtifactKind.FILE_MODIFIED: "✏️  修改file",
+            ArtifactKind.FILE_DELETED: "🗑  deletefile",
+            ArtifactKind.PROCESS_SPAWNED: "⚙  startprocess",
+            ArtifactKind.TASK_CREATED: "📝 createtask",
+            ArtifactKind.TASK_COMPLETED: "✅ completetask",
             ArtifactKind.DATA_CRAWLED: "🌐 抓取数据",
             ArtifactKind.SUBAGENT_SPAWNED: "🤖 派生子 Agent",
         }
@@ -92,7 +92,7 @@ def init_artifact_tracker() -> tuple:
 
 
 def reset_artifact_tracker(token) -> None:
-    """重置 contextvar —— 跨 Context 时吞异常（见 current.py._safe_reset）"""
+    """重置 contextvar —— 跨 Context 时吞exception（见 current.py._safe_reset）"""
     try:
         _current_tracker.reset(token)
     except (ValueError, LookupError, TypeError, AttributeError):
@@ -107,7 +107,7 @@ def get_current_tracker() -> Optional[ArtifactTracker]:
 
 
 def record_artifact(kind: ArtifactKind, path_or_id: str = "", description: str = "", **extra) -> None:
-    """工具内部调用：记录一个产物"""
+    """tool内部call：记录一个产物"""
     tracker = _current_tracker.get()
     if tracker is None:
         return

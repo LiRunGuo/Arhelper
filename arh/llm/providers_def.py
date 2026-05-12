@@ -1,16 +1,16 @@
 """
-Provider 定义系统 — ARH 的 provider 身份单一事实源
+Provider 定义system — ARH 's provider 身份单一事实源
 
-参考 hermes-agent/hermes_cli/providers.py 的设计：
-- ProviderOverlay：ARH 补充的 provider 元数据（transport/auth/base_url 等）
-- ProviderDef：合并后的完整 provider 定义
-- PROVIDER_ALIASES：80+ 个短名映射
+参考 hermes-agent/hermes_cli/providers.py 's design：
+- ProviderOverlay：ARH 补充's provider 元数据（transport/auth/base_url 等）
+- ProviderDef：merge后's完整 provider 定义
+- PROVIDER_ALIASES：80+ 个短名map
 - MODEL_ALIASES：常用模型别名
-- resolve_provider_full()：完整解析管道（别名归一化 → 内建查找 → 用户 config 查找）
+- resolve_provider_full()：完整parse管道（别名归一化 → 内建find → 用户 config find）
 
-三层合并（参考 hermes 的 models.dev → overlay → user config）：
-1. 内建 provider 列表（_BUILTIN_PROVIDERS）— 等价于 models.dev + hermes overlay 合并
-2. 用户 config providers: 段（可选覆盖）
+三层merge (reference hermes 's models.dev → overlay → user config）：
+1. 内建 provider columntable（_BUILTIN_PROVIDERS）— 等价于 models.dev + hermes overlay merge
+2. 用户 config providers: 段（optional覆盖）
 3. 环境变量（最高优先级）
 """
 
@@ -31,29 +31,29 @@ logger = get_logger(__name__)
 
 @dataclass(frozen=True)
 class ProviderOverlay:
-    """ARH 补充的 provider 元数据
+    """ARH 补充's provider 元数据
 
-    对应 hermes 的 HermesOverlay，但内建到 _BUILTIN_PROVIDERS 中，
-    不单独维护 overlay 表（ARH 的 provider 数量少，合并更简洁）。
+    对应 hermes 's HermesOverlay，但内建to _BUILTIN_PROVIDERS 中，
+    not单独维护 overlay table（ARH 's provider count少，merge更简洁）。
     """
     transport: str = "openai_chat"          # openai_chat | anthropic_messages
     is_aggregator: bool = False
     auth_type: str = "api_key"              # api_key | oauth
-    extra_env_vars: Tuple[str, ...] = ()    # 额外 env vars（models.dev 不跟踪的）
+    extra_env_vars: Tuple[str, ...] = ()    # 额外 env vars（models.dev not跟踪's）
     base_url_override: str = ""             # 强制覆盖 base_url
-    base_url_env_var: str = ""              # 用户自定义 base_url 的 env var
+    base_url_env_var: str = ""              # 用户自定义 base_url 's env var
 
 
 @dataclass
 class ProviderDef:
-    """完整 provider 定义（合并后）
+    """完整 provider 定义（merge后）
 
-    对应 hermes 的 ProviderDef，是 provider 身份的最终形态。
+    对应 hermes 's ProviderDef，is provider 身份's最终形态。
     """
     id: str
     name: str
     transport: str                          # openai_chat | anthropic_messages
-    api_key_env_vars: Tuple[str, ...]       # 所有要检查的 env var
+    api_key_env_vars: Tuple[str, ...]       # 所有要check's env var
     base_url: str = ""
     base_url_env_var: str = ""
     is_aggregator: bool = False
@@ -63,7 +63,7 @@ class ProviderDef:
 
 
 # ===========================================================================
-# 内建 provider 列表（20+ 个）
+# 内建 provider columntable（20+ 个）
 # ===========================================================================
 
 _BUILTIN_PROVIDERS: Dict[str, ProviderDef] = {
@@ -351,29 +351,29 @@ MODEL_ALIASES: Dict[str, Tuple[str, str]] = {
     # -- Mistral --
     "mistral-large": ("mistral", "mistral-large-latest"),
 
-    # -- OpenRouter（聚合器上的常用模型） --
+    # -- OpenRouter（聚合器上's常用模型） --
     "gemini-2.5-pro": ("openrouter", "google/gemini-2.5-pro"),
 }
 
 
 # ===========================================================================
-# 核心解析函数
+# 核心parsefunction
 # ===========================================================================
 
 def normalize_provider(name: str) -> str:
-    """别名归一化：把用户输入的短名/别名映射到 canonical provider id
+    """别名归一化：把用户input's短名/别名mapto canonical provider id
 
-    不验证 id 是否对应已知 provider。
+    notverify id isnot对应已知 provider。
     """
     key = name.strip().lower()
     return PROVIDER_ALIASES.get(key, key)
 
 
 def get_builtin_provider(provider_id: str) -> Optional[ProviderDef]:
-    """从内建列表查找 provider（用归一化后的 id）
+    """from内建columntablefind provider（用归一化后's id）
 
     Returns:
-        ProviderDef 或 None
+        ProviderDef or None
     """
     return _BUILTIN_PROVIDERS.get(provider_id)
 
@@ -382,18 +382,18 @@ def resolve_user_provider(
     name: str,
     user_config: Dict[str, Any],
 ) -> Optional[ProviderDef]:
-    """从用户 config.yaml 的 providers: 段解析 provider
+    """from用户 config.yaml 's providers: 段parse provider
 
-    支持两种格式：
-    1. 简单 dict（UserProviderConfig 格式）：带 api_key, base_url, transport 等
-    2. 旧格式：带 key_env, api, url 等（兼容）
+    support两种format：
+    1. 简单 dict（UserProviderConfig format）：带 api_key, base_url, transport 等
+    2. 旧format：带 key_env, api, url 等（兼容）
 
     Args:
         name: provider 名
-        user_config: config.yaml 的 providers: dict
+        user_config: config.yaml 's providers: dict
 
     Returns:
-        ProviderDef 或 None
+        ProviderDef or None
     """
     if not user_config or not isinstance(user_config, dict):
         return None
@@ -402,7 +402,7 @@ def resolve_user_provider(
     if not isinstance(entry, dict):
         return None
 
-    # 新格式字段（UserProviderConfig）
+    # 新formatfield（UserProviderConfig）
     api_key = entry.get("api_key", "") or ""
     api_url = entry.get("base_url", "") or entry.get("api", "") or entry.get("url", "") or ""
     transport = entry.get("transport", "openai_chat") or "openai_chat"
@@ -413,9 +413,9 @@ def resolve_user_provider(
     if key_env:
         env_vars.append(key_env)
 
-    # api_key 中的 ${ENV_VAR} 在 config.py 的 substitute_env_vars 中已替换
-    # 如果 api_key 非空且不是 ${...} 形式，说明用户直接配置了 key
-    # 此时不需要 env var 查找
+    # api_key 中's ${ENV_VAR} in config.py 's substitute_env_vars 中已替换
+    # if api_key 非None且notis ${...} 形式，说明用户直接config key
+    # 此时not需要 env var find
 
     return ProviderDef(
         id=name,
@@ -434,16 +434,16 @@ def resolve_provider_full(
     name: str,
     user_providers: Optional[Dict[str, Any]] = None,
 ) -> Optional[ProviderDef]:
-    """完整解析管道：别名归一化 → 内建查找 → 用户 config 查找
+    """完整parse管道：别名归一化 → 内建find → 用户 config find
 
-    这是 provider 解析的主入口（对应 hermes 的 resolve_provider_full）。
+    这is provider parse's主入口（对应 hermes 's resolve_provider_full）。
 
     Args:
-        name: provider 名或别名
-        user_providers: config.yaml 的 providers: dict（可选，默认从 get_config() 读取）
+        name: provider 名or别名
+        user_providers: config.yaml 's providers: dict（optional，默认from get_config() read）
 
     Returns:
-        ProviderDef 或 None
+        ProviderDef or None
     """
     canonical = normalize_provider(name)
 
@@ -452,7 +452,7 @@ def resolve_provider_full(
     if builtin is not None:
         return builtin
 
-    # 2. 用户 config（显式传入 或 从 get_config() 读取）
+    # 2. 用户 config（显式传入 or from get_config() read）
     providers = user_providers
     if providers is None:
         try:
@@ -474,31 +474,31 @@ def resolve_provider_full(
             if user_pdef is not None:
                 return user_pdef
 
-    # 3. 未找到
+    # 3. 未找to
     return None
 
 
 def resolve_api_key(provider: ProviderDef, explicit_key: str = "") -> str:
-    """多源凭证解析：显式 key → config → env vars
+    """多源凭证parse：显式 key → config → env vars
 
     Args:
-        provider: 已解析的 ProviderDef
-        explicit_key: 用户显式传入的 api_key（优先级最高）
+        provider: 已parse's ProviderDef
+        explicit_key: 用户显式传入's api_key（优先级最高）
 
     Returns:
-        解析到的 api_key（可能为空字符串）
+        parseto's api_key（可能为Nonestring）
     """
     # 1. 显式 key
     if explicit_key:
         return explicit_key
 
-    # 2. 逐个检查 env vars
+    # 2. 逐个check env vars
     for env_var in provider.api_key_env_vars:
         val = os.environ.get(env_var, "")
         if val:
             return val
 
-    # 3. Ollama 等不需要 key 的 provider，返回占位值
+    # 3. Ollama 等not需要 key 's provider，return占位value
     if not provider.api_key_env_vars:
         if provider.id == "ollama":
             return "ollama"
@@ -508,14 +508,14 @@ def resolve_api_key(provider: ProviderDef, explicit_key: str = "") -> str:
 
 
 def resolve_base_url(provider: ProviderDef, explicit_url: str = "") -> str:
-    """多源 base_url 解析：显式 → provider 默认 → env var
+    """多源 base_url parse：显式 → provider 默认 → env var
 
     Args:
-        provider: 已解析的 ProviderDef
-        explicit_url: 用户显式传入的 base_url（优先级最高）
+        provider: 已parse's ProviderDef
+        explicit_url: 用户显式传入's base_url（优先级最高）
 
     Returns:
-        解析到的 base_url（可能为空字符串）
+        parseto's base_url（可能为Nonestring）
     """
     # 1. 显式 url
     if explicit_url:
@@ -534,21 +534,21 @@ def resolve_base_url(provider: ProviderDef, explicit_url: str = "") -> str:
 def normalize_model_for_provider(model_id: str, provider_id: str) -> str:
     """为指定 provider 归一化模型名
 
-    处理 provider/model 格式（如 "openrouter/deepseek-r1"）：
-    - 对于 openrouter 等聚合器，保留 "vendor/model" 格式
-    - 对于直连 provider，去掉 vendor 前缀只保留 model 名
+    process provider/model format（如 "openrouter/deepseek-r1"）：
+    - for openrouter 等聚合器，保留 "vendor/model" format
+    - for直连 provider，去掉 vendor 前缀只保留 model 名
 
     Args:
         model_id: 模型标识（可能含 provider 前缀）
         provider_id: 目标 provider
 
     Returns:
-        归一化后的模型名
+        归一化后's模型名
     """
     if "/" not in model_id:
         return model_id
 
-    # 聚合器保留完整 "vendor/model" 格式
+    # 聚合器保留完整 "vendor/model" format
     pdef = _BUILTIN_PROVIDERS.get(provider_id)
     if pdef and pdef.is_aggregator:
         return model_id
@@ -567,7 +567,7 @@ def build_provider_config(
     base_url: str = "",
     user_providers: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """构建完整的 provider 配置 dict（用于实例化 BaseLLMProvider 子类）
+    """构建完整's provider config dict（用于instance化 BaseLLMProvider 子class）
 
     Args:
         provider_id: provider id
@@ -577,7 +577,7 @@ def build_provider_config(
         user_providers: 用户 config providers: dict
 
     Returns:
-        可直接传给 provider 类构造函数的 config dict
+        可直接传给 provider class构造function's config dict
     """
     from arh.core.config import get_config
 
@@ -595,7 +595,7 @@ def build_provider_config(
     resolved_url = resolve_base_url(pdef, base_url)
     norm_model = normalize_model_for_provider(model_id, provider_id)
 
-    # 从 config.yaml 读取默认温度等
+    # from config.yaml read默认温度等
     try:
         config = get_config()
         temperature = config.llm.temperature
@@ -613,7 +613,7 @@ def build_provider_config(
         "max_tokens": max_tokens,
     }
 
-    # 从 config 继承超时等设置
+    # from config 继承timeout等set
     try:
         config = get_config()
         result["stream"] = config.llm.stream
@@ -636,24 +636,24 @@ def build_provider_config(
 
 
 def list_builtin_providers() -> List[ProviderDef]:
-    """列出所有内建 provider"""
+    """column出所有内建 provider"""
     return list(_BUILTIN_PROVIDERS.values())
 
 
 def list_provider_ids() -> List[str]:
-    """列出所有内建 provider id"""
+    """column出所有内建 provider id"""
     return list(_BUILTIN_PROVIDERS.keys())
 
 
 def resolve_provider_class(transport: str, provider_id: str = "") -> Optional[type]:
-    """根据 transport 和 provider_id 选择对应的 BaseLLMProvider 子类
+    """根据 transport and provider_id 选择对应's BaseLLMProvider 子class
 
     Args:
         transport: 传输协议（openai_chat | anthropic_messages）
-        provider_id: provider id（可选，用于在 llm_registry 中查找已注册类）
+        provider_id: provider id（optional，用于in llm_registry 中find已注册class）
 
     Returns:
-        BaseLLMProvider 子类 或 None
+        BaseLLMProvider 子class or None
     """
     from arh.llm.registry import llm_registry
 
@@ -662,21 +662,21 @@ def resolve_provider_class(transport: str, provider_id: str = "") -> Optional[ty
         cls = llm_registry.get("anthropic")
         if cls is not None:
             return cls
-        # 尝试动态导入
+        # 尝试dynamic导入
         try:
             from arh.llm.providers.anthropic_provider import AnthropicProvider
             return AnthropicProvider
         except ImportError:
             pass
 
-    # openai_chat（默认）：先尝试在 registry 中按 provider_id 查找，
-    # 再回退到 OpenAI 兼容 provider
+    # openai_chat（默认）：先尝试in registry 中按 provider_id find，
+    # 再回退to OpenAI 兼容 provider
     if provider_id:
         cls = llm_registry.get(provider_id)
         if cls is not None:
             return cls
 
-    # 回退到 OpenAI provider
+    # 回退to OpenAI provider
     cls = llm_registry.get("openai")
     if cls is not None:
         return cls
@@ -691,11 +691,11 @@ def resolve_provider_class(transport: str, provider_id: str = "") -> Optional[ty
 
 
 def get_user_model_aliases() -> Dict[str, Tuple[str, str, str]]:
-    """从 config.yaml 的 model_aliases: 段读取用户定义的模型别名
+    """from config.yaml 's model_aliases: 段read用户定义's模型别名
 
     Returns:
         {alias: (provider, model, base_url)} dict
-        base_url 可能为空字符串
+        base_url 可能为Nonestring
     """
     result: Dict[str, Tuple[str, str, str]] = {}
     try:

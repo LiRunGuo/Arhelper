@@ -1,14 +1,14 @@
 """
-task_manage 工具 — Agent 自主管理 TODO 列表
+task_manage tool — Agent 自主管理 TODO columntable
 
-参考 Claude Code 的 TaskCreate/TaskUpdate/TaskList/TaskGet 四件套，
-合并为一个 action-based 工具，便于 LLM 一处调用。
+参考 Claude Code 's TaskCreate/TaskUpdate/TaskList/TaskGet 四件套，
+merge为一个 action-based tool，便于 LLM 一处call。
 
-最佳实践（写入 prompt）：
-- 复杂任务（>= 3 步）开始前 create
-- 开始执行某步前 update(status=in_progress)
-- 完成后立刻 update(status=completed)
-- 不批量更新，做完一个改一个
+最佳实践（write prompt）：
+- 复杂task（>= 3 步）start前 create
+- startexecute某步前 update(status=in_progress)
+- complete后立刻 update(status=completed)
+- not批量update，做完一个改一个
 """
 
 from typing import Any, Dict, Optional
@@ -23,18 +23,18 @@ _VALID_ACTIONS = {"create", "update", "list", "get", "delete"}
 
 
 _DESC = (
-    "管理任务列表（TODO）。Agent 应在开始复杂任务时使用此工具规划+追踪进度。\n"
+    "管理taskcolumntable（TODO）。Agent 应instart复杂task时使用此tool规划+追踪进度。\n"
     "动作：\n"
-    "- action='create' + subject + description: 创建新任务\n"
-    "- action='update' + task_id + (status/subject/...): 更新任务（status: pending/in_progress/completed/deleted）\n"
-    "- action='list' + (status/limit): 列出当前会话的所有任务\n"
-    "- action='get' + task_id: 查看单个任务详情\n"
-    "- action='delete' + task_id: 软删除\n"
+    "- action='create' + subject + description: create新task\n"
+    "- action='update' + task_id + (status/subject/...): updatetask（status: pending/in_progress/completed/deleted）\n"
+    "- action='list' + (status/limit): column出when前会话's所有task\n"
+    "- action='get' + task_id: 查看单个task详情\n"
+    "- action='delete' + task_id: 软delete\n"
     "\n最佳实践：\n"
-    "1. 复杂任务（≥3 步）先用 create 规划\n"
-    "2. 开始某步前先 update(status='in_progress')\n"
-    "3. 做完一个立刻 update(status='completed')，不批量\n"
-    "4. 同一时刻只允许一个任务处于 in_progress"
+    "1. 复杂task（≥3 步）先用 create 规划\n"
+    "2. start某步前先 update(status='in_progress')\n"
+    "3. 做完一个立刻 update(status='completed')，not批量\n"
+    "4. 同一时刻只允许一个task处于 in_progress"
 )
 
 
@@ -55,37 +55,37 @@ class TaskManageTool(BaseTool):
             "properties": {
                 "action": {
                     "type": "string",
-                    "description": "操作类型",
+                    "description": "操作class型",
                     "enum": list(_VALID_ACTIONS),
                 },
                 "task_id": {
                     "type": "integer",
-                    "description": "任务 ID（update/get/delete 必需）",
+                    "description": "task ID（update/get/delete 必需）",
                 },
                 "subject": {
                     "type": "string",
-                    "description": "任务标题（祈使语气，如 'Run tests'）",
+                    "description": "tasktitle（祈使语气，如 'Run tests'）",
                 },
                 "description": {
                     "type": "string",
-                    "description": "详细描述（含验收标准）",
+                    "description": "详细description（含验收标准）",
                 },
                 "active_form": {
                     "type": "string",
-                    "description": "进行时形式（如 'Running tests'）",
+                    "description": "进row时形式（如 'Running tests'）",
                 },
                 "status": {
                     "type": "string",
                     "enum": ["pending", "in_progress", "completed", "deleted"],
-                    "description": "任务状态（update 时使用）",
+                    "description": "taskstatus（update 时使用）",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "list 返回数量（默认 50）",
+                    "description": "list returncount（默认 50）",
                 },
                 "include_deleted": {
                     "type": "boolean",
-                    "description": "list 是否包含已删除（默认 false）",
+                    "description": "list isnot包含已delete（默认 false）",
                 },
             },
             "required": ["action"],
@@ -98,17 +98,17 @@ class TaskManageTool(BaseTool):
         return 10.0
 
     def get_display_summary(self) -> str:
-        return "管理 TODO 任务列表"
+        return "管理 TODO taskcolumntable"
 
     async def execute(self, **kwargs) -> ToolResult:
         action = self._require_str(kwargs, "action", "action")
         if action not in _VALID_ACTIONS:
             return ToolResult.input_error(
-                f"非法 action={action}, 可选: {', '.join(sorted(_VALID_ACTIONS))}",
+                f"非法 action={action}, optional: {', '.join(sorted(_VALID_ACTIONS))}",
                 param="action",
             )
 
-        # 当前 session_id 从 contextvar 取
+        # when前 session_id from contextvar 取
         from arh.runtime.current import get_current_session
         session = get_current_session()
         session_id = session.session_id if session else "default"
@@ -128,9 +128,9 @@ class TaskManageTool(BaseTool):
                     active_form=active_form,
                 )
             except Exception as e:
-                return ToolResult.internal_error(f"创建任务失败: {e}")
+                return ToolResult.internal_error(f"createtaskfailed: {e}")
             return ToolResult.ok(
-                output=f"✓ 已创建任务 #{task.id}: {task.subject}",
+                output=f"✓ 已createtask #{task.id}: {task.subject}",
                 data=task.to_dict(),
             )
 
@@ -146,8 +146,8 @@ class TaskManageTool(BaseTool):
                 limit=limit,
             )
             if not tasks:
-                return ToolResult.ok("当前会话没有任务", data={"tasks": [], "count": 0})
-            lines = [f"任务列表（{len(tasks)} 个）:"]
+                return ToolResult.ok("when前会话没有task", data={"tasks": [], "count": 0})
+            lines = [f"taskcolumntable（{len(tasks)} 个）:"]
             for t in tasks:
                 lines.append(f"  {t.to_summary()}")
                 if t.description:
@@ -160,22 +160,22 @@ class TaskManageTool(BaseTool):
         # 其余 action 需要 task_id
         task_id = kwargs.get("task_id")
         if task_id is None or not isinstance(task_id, int):
-            return ToolResult.input_error("task_id 必填且必须是整数", param="task_id")
+            return ToolResult.input_error("task_id 必填且requiredisinteger", param="task_id")
 
         # ---- get ----
         if action == "get":
             task = task_store.get(task_id)
             if task is None:
-                return ToolResult.not_found_error(f"任务 #{task_id} 不存在")
+                return ToolResult.not_found_error(f"task #{task_id} not存in")
             lines = [
-                f"任务 #{task.id}",
-                f"  状态: {task.status}",
-                f"  标题: {task.subject}",
+                f"task #{task.id}",
+                f"  status: {task.status}",
+                f"  title: {task.subject}",
             ]
             if task.active_form:
-                lines.append(f"  进行时: {task.active_form}")
+                lines.append(f"  进row时: {task.active_form}")
             if task.description:
-                lines.append(f"  描述: {task.description}")
+                lines.append(f"  description: {task.description}")
             if task.metadata:
                 lines.append(f"  元数据: {task.metadata}")
             return ToolResult.ok(output="\n".join(lines), data=task.to_dict())
@@ -196,9 +196,9 @@ class TaskManageTool(BaseTool):
                 return ToolResult.internal_error(str(e))
 
             if task is None:
-                return ToolResult.not_found_error(f"任务 #{task_id} 不存在")
+                return ToolResult.not_found_error(f"task #{task_id} not存in")
             return ToolResult.ok(
-                output=f"✓ 已更新任务 #{task_id}: status={task.status} subject={task.subject}",
+                output=f"✓ 已updatetask #{task_id}: status={task.status} subject={task.subject}",
                 data=task.to_dict(),
             )
 
@@ -206,7 +206,7 @@ class TaskManageTool(BaseTool):
         if action == "delete":
             ok = task_store.delete(task_id)
             if not ok:
-                return ToolResult.not_found_error(f"任务 #{task_id} 不存在")
-            return ToolResult.ok(output=f"✓ 已删除任务 #{task_id}", data={"id": task_id})
+                return ToolResult.not_found_error(f"task #{task_id} not存in")
+            return ToolResult.ok(output=f"✓ 已deletetask #{task_id}", data={"id": task_id})
 
-        return ToolResult.input_error(f"未实现的 action: {action}")
+        return ToolResult.input_error(f"未实现's action: {action}")

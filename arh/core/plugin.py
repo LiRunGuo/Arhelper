@@ -1,8 +1,8 @@
 """
 插件化基础框架
 
-参考 AstrBot 的 BasePlugin/PluginLoader 和 OpenClaw 的 Skills 系统，
-实现插件的动态加载、卸载、生命周期管理和消息分发。
+参考 AstrBot 's BasePlugin/PluginLoader and OpenClaw 's Skills system，
+实现插件'sdynamicload、卸载、生命周期管理and消息分发。
 """
 
 import importlib
@@ -18,15 +18,15 @@ logger = get_logger(__name__)
 
 
 class BasePlugin(ABC):
-    """插件基类
+    """插件基class
 
-    所有插件必须继承此类，实现生命周期方法。
-    参考 AstrBot 的 BasePlugin 设计，同时增加事件订阅能力。
+    所有插件required继承此class，实现生命周期method。
+    参考 AstrBot 's BasePlugin 设计，同时增加事件订阅能力。
     """
 
-    # 插件元信息
+    # 插件元info
     name: str = "base_plugin"
-    description: str = "基础插件基类"
+    description: str = "基础插件基class"
     author: str = "Unknown"
     version: str = "1.0.0"
 
@@ -35,22 +35,22 @@ class BasePlugin(ABC):
 
     @abstractmethod
     async def on_load(self) -> None:
-        """插件加载时执行"""
+        """插件load时execute"""
         pass
 
     @abstractmethod
     async def on_unload(self) -> None:
-        """插件卸载时执行"""
+        """插件卸载时execute"""
         pass
 
     async def on_message(self, message: Dict[str, Any]) -> Optional[str]:
-        """收到消息时执行（可重写）
+        """收to消息时execute（可重写）
 
         Args:
-            message: 统一格式的消息字典
+            message: 统一format's消息dict
 
         Returns:
-            若返回字符串，作为回复发送；若返回 None，不回复
+            若returnstring，作为回复send；若return None，not回复
         """
         return None
 
@@ -67,10 +67,10 @@ class BasePlugin(ABC):
 
 
 class PluginLoader:
-    """插件加载器
+    """插件load器
 
-    负责插件的发现、加载、卸载和消息分发。
-    支持多目录加载和插件过滤。
+    负责插件's发现、load、卸载and消息分发。
+    support多directoryloadand插件filter。
     """
 
     def __init__(self):
@@ -80,10 +80,10 @@ class PluginLoader:
         self,
         plugin_dirs: Optional[List[str]] = None,
     ) -> None:
-        """加载指定目录下的所有插件
+        """load指定directory下's所有插件
 
         Args:
-            plugin_dirs: 插件目录列表，默认为 [arh/plugins]
+            plugin_dirs: 插件directorycolumntable，默认为 [arh/plugins]
         """
         config = get_config()
         if plugin_dirs is None:
@@ -94,16 +94,16 @@ class PluginLoader:
 
         for plugin_dir in plugin_dirs:
             if not os.path.isdir(plugin_dir):
-                logger.warning(f"插件目录不存在: {plugin_dir}")
+                logger.warning(f"插件directorynot存in: {plugin_dir}")
                 continue
 
             for item in os.listdir(plugin_dir):
                 item_path = os.path.join(plugin_dir, item)
-                # 支持单文件插件和目录插件
+                # support单file插件anddirectory插件
                 if os.path.isfile(item_path) and item.endswith(".py") and not item.startswith("_"):
                     await self._load_plugin_module(item_path, disabled)
                 elif os.path.isdir(item_path) and not item.startswith("_"):
-                    # 目录插件：查找 plugin.py、__init__.py 或与目录同名的 .py
+                    # directory插件：find plugin.py、__init__.py orwithdirectory同名's .py
                     plugin_file = os.path.join(item_path, "plugin.py")
                     init_file = os.path.join(item_path, "__init__.py")
                     main_file = os.path.join(item_path, f"{item}.py")
@@ -115,7 +115,7 @@ class PluginLoader:
                         await self._load_plugin_module(main_file, disabled)
 
     async def _load_plugin_module(self, file_path: str, disabled: set) -> None:
-        """加载单个插件模块"""
+        """load单个插件module"""
         try:
             spec = importlib.util.spec_from_file_location(
                 f"arh_plugin_{os.path.basename(file_path)}", file_path
@@ -136,23 +136,23 @@ class PluginLoader:
                     plugin_name = instance.name
 
                     if plugin_name in disabled:
-                        logger.info(f"插件已禁用，跳过: {plugin_name}")
+                        logger.info(f"插件已disable，skip: {plugin_name}")
                         continue
                     if plugin_name in self.plugins:
-                        logger.warning(f"插件已存在，跳过: {plugin_name}")
+                        logger.warning(f"插件已存in，skip: {plugin_name}")
                         continue
 
                     await instance.on_load()
                     self.plugins[plugin_name] = instance
-                    logger.info(f"插件加载成功: {plugin_name} v{instance.version}")
+                    logger.info(f"插件loadsuccess: {plugin_name} v{instance.version}")
 
         except Exception as e:
-            logger.error(f"加载插件失败: {file_path}, 错误: {e}")
+            logger.error(f"load插件failed: {file_path}, error: {e}")
 
     async def unload_plugin(self, plugin_name: str) -> None:
         """卸载指定插件"""
         if plugin_name not in self.plugins:
-            logger.warning(f"插件未加载: {plugin_name}")
+            logger.warning(f"插件未load: {plugin_name}")
             return
         plugin = self.plugins.pop(plugin_name)
         plugin._cleanup_events()
@@ -160,13 +160,13 @@ class PluginLoader:
         logger.info(f"插件已卸载: {plugin_name}")
 
     async def dispatch_message(self, message: Dict[str, Any]) -> Optional[str]:
-        """将消息分发给所有已加载的插件
+        """将消息分发给所有已load's插件
 
         Args:
-            message: 统一格式的消息字典
+            message: 统一format's消息dict
 
         Returns:
-            第一个非 None 的插件回复
+            第一个非 None 's插件回复
         """
         for plugin in self.plugins.values():
             try:
@@ -174,7 +174,7 @@ class PluginLoader:
                 if reply is not None:
                     return reply
             except Exception as e:
-                logger.error(f"插件处理消息失败: {plugin.name}, 错误: {e}")
+                logger.error(f"插件process消息failed: {plugin.name}, error: {e}")
         return None
 
     async def unload_all(self) -> None:
@@ -183,5 +183,5 @@ class PluginLoader:
             await self.unload_plugin(name)
 
 
-# 全局插件加载器实例
+# global插件load器instance
 plugin_loader = PluginLoader()

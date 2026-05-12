@@ -1,7 +1,7 @@
 """
-LLM 提供商注册与工厂
+LLM 提供商注册with工厂
 
-实现 LLM 提供商的注册、发现和动态加载。
+实现 LLM 提供商's注册、发现anddynamicload。
 """
 
 from typing import Dict, Optional, Type
@@ -13,7 +13,7 @@ logger = get_logger(__name__)
 
 
 class LLMRegistry:
-    """LLM 提供商注册表"""
+    """LLM 提供商注册table"""
 
     def __init__(self):
         self._providers: Dict[str, Type[BaseLLMProvider]] = {}
@@ -24,11 +24,11 @@ class LLMRegistry:
         logger.debug(f"注册 LLM 提供商: {provider_name}")
 
     def get(self, provider_name: str) -> Optional[Type[BaseLLMProvider]]:
-        """获取 LLM 提供商类"""
+        """get LLM 提供商class"""
         return self._providers.get(provider_name)
 
     def list_providers(self) -> list:
-        """列出所有已注册的提供商"""
+        """column出所有已注册's提供商"""
         return list(self._providers.keys())
 
     def auto_discover(self) -> None:
@@ -52,5 +52,5 @@ class LLMRegistry:
             pass
 
 
-# 全局 LLM 注册表
+# global LLM 注册table
 llm_registry = LLMRegistry()

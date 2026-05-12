@@ -13,17 +13,17 @@ _PROMPT_SRC = (Path(__file__).resolve().parent.parent / "arh" / "llm" / "prompt.
 
 
 def test_hallucination_keywords_present():
-    """检测关键词列表必须覆盖常见 完成 声明"""
+    """Detection keyword list must cover common completion claims"""
     assert "claim_keywords" in _RUNTIME_SRC
-    for k in ("已完成", "已创建", "项目完成", "completed", "done"):
-        assert k in _RUNTIME_SRC, f"幻觉关键词列表应包含 {k!r}"
+    for k in ("successfully", "created file", "built", "completed", "done", "finished"):
+        assert k in _RUNTIME_SRC, f"Hallucination keyword list should contain {k!r}"
 
 
 def test_warn_text_actionable():
-    """警告文本必须给出可操作建议（/retry / task_manage）"""
+    """Warning text must provide actionable suggestions (/retry / task_manage)"""
     assert "/retry" in _RUNTIME_SRC
     assert "task_manage" in _RUNTIME_SRC
-    assert "完整性警告" in _RUNTIME_SRC
+    assert "integrity warning" in _RUNTIME_SRC.lower() or "honesty" in _RUNTIME_SRC.lower()
 
 
 def test_artifact_tracker_empty_on_zero_tools():
@@ -44,16 +44,17 @@ def test_artifact_tracker_records_real_writes():
 
 
 def test_prompt_forbids_self_written_artifact_list():
-    """system prompt 必须禁止 LLM 自己写产物清单"""
-    assert "不要自己写" in _PROMPT_SRC and "产物清单" in _PROMPT_SRC
-    assert "诚实性铁律" in _PROMPT_SRC
+    """system prompt must forbid LLM from writing artifact list itself"""
+    assert "do not write" in _PROMPT_SRC.lower() or "don't write" in _PROMPT_SRC.lower()
+    assert "artifact list" in _PROMPT_SRC.lower()
+    assert "honesty" in _PROMPT_SRC.lower() or "integrity" in _PROMPT_SRC.lower()
     assert "ArtifactTracker" in _PROMPT_SRC
 
 
 def test_prompt_requires_task_manage_for_complex():
-    """项目级任务必须先调 task_manage(create) 拆分"""
-    assert "项目级任务" in _PROMPT_SRC
-    assert "第一轮就回复" in _PROMPT_SRC or "0 工具完成" in _PROMPT_SRC
+    """Project-level tasks must call task_manage(create) first"""
+    assert "project-level task" in _PROMPT_SRC.lower() or "complex task" in _PROMPT_SRC.lower()
+    assert "first round" in _PROMPT_SRC.lower() or "0 tools" in _PROMPT_SRC.lower() or "no tools" in _PROMPT_SRC.lower()
 
 
 # 端到端：构造 dispatch 流，验证 amendment 真的被发出
@@ -69,18 +70,18 @@ async def test_amendment_emitted_when_zero_tools_with_completion_claim():
     tracker, token = init_artifact_tracker()
     try:
         last_stream_end = StreamEnd(total_turns=1, total_tool_calls=0, total_tokens=10000)
-        final_text = "✅ 项目完成。我已搭建好 Flask 服务和 CI 流水线。"
+        final_text = "✅ Project completed. I have built the Flask service and CI pipeline."
         depth = 0
 
         events = []
 
-        # 复刻条件
+        # Replicate conditions
         if (depth == 0
                 and last_stream_end is not None
                 and last_stream_end.total_tool_calls == 0
                 and final_text
                 and tracker.is_empty()):
-            keywords = ("✅", "已完成", "已创建", "完成构建", "项目完成", "已搭建")
+            keywords = ("✅", "successfully", "created file", "completed", "done", "finished", "built")
             text_lower = final_text.lower()
             matched = [k for k in keywords if k.lower() in text_lower or k in final_text]
             assert matched, "测试样本应命中关键词"
@@ -108,7 +109,7 @@ async def test_no_warning_when_real_tools_invoked():
     try:
         tracker.add(ArtifactKind.FILE_CREATED, "/tmp/x.py")
         last_stream_end = StreamEnd(total_turns=5, total_tool_calls=3, total_tokens=15000)
-        final_text = "✅ 已完成。"
+        final_text = "✅ Completed."
 
         # 条件应不满足（tool_calls > 0 + tracker 非空）
         triggered = (

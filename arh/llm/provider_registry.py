@@ -1,17 +1,17 @@
 """
-ProviderRegistry — 增强版 LLM Provider 注册表
+ProviderRegistry — 增强版 LLM Provider 注册table
 
-基于 providers_def.py 的 ProviderDef 系统重构，保持向后兼容：
-- 用 _BUILTIN_PROVIDERS (ProviderDef) 替代旧的 _DEFAULT_PROVIDERS (dict)
+基于 providers_def.py 's ProviderDef system重构，保持向后兼容：
+- 用 _BUILTIN_PROVIDERS (ProviderDef) 替代旧's _DEFAULT_PROVIDERS (dict)
 - resolve_provider() 使用 resolve_provider_full()
-- resolve_api_key() 多源凭证解析
-- build_provider_config() 构建完整 provider 配置
+- resolve_api_key() 多源凭证parse
+- build_provider_config() 构建完整 provider config
 - 保留 ProviderInfo + 健康探测功能（向后兼容）
 
-参考 OpenHarness api/provider.py 的 ProviderInfo / detect：
-- 启动时并行对每个已配置的 provider 做健康检查
-- 提供 get_healthy() / is_healthy(name) 查询接口
-- 运行时可 refresh 重新探测
+参考 OpenHarness api/provider.py 's ProviderInfo / detect：
+- start时parallel对每个已config's provider 做健康check
+- 提供 get_healthy() / is_healthy(name) 查询interface
+- run时可 refresh 重新探测
 """
 
 import asyncio
@@ -27,21 +27,21 @@ logger = get_logger(__name__)
 
 @dataclass
 class ProviderInfo:
-    """Provider 元信息 + 健康状态
+    """Provider 元info + 健康status
 
-    向后兼容的数据结构，由 ProviderDef 驱动构建。
+    向后兼容's数据结构，由 ProviderDef 驱动构建。
     """
     name: str
     default_model: str = ""
     default_base_url: str = ""
     env_key: str = ""
-    api_key: str = ""                 # config 直接提供的 key（优先级高于 env）
+    api_key: str = ""                 # config 直接提供's key（优先级高于 env）
     has_api_key: bool = False
     health_status: str = "unknown"    # unknown / healthy / unreachable / auth_failed
     last_check_time: float = 0.0
     last_error: str = ""
     response_time_ms: Optional[int] = None
-    # 新增：来自 ProviderDef 的 transport 信息
+    # 新增：来自 ProviderDef 's transport info
     transport: str = "openai_chat"
     api_key_env_vars: tuple = ()      # 所有 env vars
     is_aggregator: bool = False
@@ -50,15 +50,15 @@ class ProviderInfo:
         return self.health_status == "healthy"
 
     def resolved_api_key(self) -> str:
-        """获取实际使用的 api_key：config 优先，env 次之"""
+        """get实际使用's api_key：config 优先，env 次之"""
         if self.api_key:
             return self.api_key
-        # 检查所有 api_key_env_vars
+        # check所有 api_key_env_vars
         for env_var in self.api_key_env_vars:
             val = os.environ.get(env_var, "")
             if val:
                 return val
-        # 回退到旧的单 env_key
+        # 回退to旧's单 env_key
         if self.env_key:
             return os.environ.get(self.env_key, "")
         return ""
@@ -77,7 +77,7 @@ class ProviderInfo:
 
 
 class ProviderRegistry:
-    """全局 provider 探测/健康监控
+    """global provider 探测/健康监控
 
     重构后基于 providers_def.ProviderDef 驱动，
     但保持 ProviderInfo + register() / get() / probe_all() 向后兼容。
@@ -89,8 +89,8 @@ class ProviderRegistry:
     def register(self, name: str, info: Optional[Dict] = None) -> ProviderInfo:
         """注册一个 provider
 
-        兼容旧接口（dict-based info）和新 ProviderDef 系统。
-        优先从 ProviderDef 构建元信息，info dict 作为覆盖。
+        兼容旧interface（dict-based info）and新 ProviderDef system。
+        优先from ProviderDef 构建元info，info dict 作为覆盖。
         """
         from arh.llm.providers_def import (
             resolve_provider_full,
@@ -98,20 +98,20 @@ class ProviderRegistry:
             resolve_base_url,
         )
 
-        # 从 ProviderDef 获取默认信息
+        # from ProviderDef get默认info
         pdef = resolve_provider_full(name)
         if pdef is not None:
-            # 使用 ProviderDef 的信息作为基础
+            # 使用 ProviderDef 'sinfo作为基础
             api_key_from_config = ""
             if info and isinstance(info, dict):
                 api_key_from_config = info.get("api_key", "")
 
-            # 默认模型：从 info 或 config 中推断
+            # 默认模型：from info or config 中推断
             default_model = ""
             if info and isinstance(info, dict):
                 default_model = info.get("default_model", "")
             if not default_model:
-                # 从 config 中读取
+                # from config 中read
                 try:
                     from arh.core.config import get_config
                     config = get_config()
@@ -178,18 +178,18 @@ class ProviderRegistry:
         return [p for p in self._providers.values() if p.is_healthy()]
 
     async def probe_all(self, timeout: float = 5.0) -> None:
-        """并行探测所有已注册 provider 的健康度"""
+        """parallel探测所有已注册 provider 's健康度"""
         tasks = [self._probe_one(p, timeout) for p in self._providers.values()]
         await asyncio.gather(*tasks, return_exceptions=True)
-        # 打印摘要
+        # print摘要
         summaries = [p.to_summary() for p in self._providers.values()]
-        logger.info(f"[Provider] 健康检查完成: {' | '.join(summaries)}")
+        logger.info(f"[Provider] 健康checkcomplete: {' | '.join(summaries)}")
 
     async def _probe_one(self, pinfo: ProviderInfo, timeout: float) -> None:
         """探测单个 provider"""
         if not pinfo.has_api_key and pinfo.name != "ollama":
             pinfo.health_status = "auth_failed"
-            pinfo.last_error = f"未设置 {pinfo.env_key} 且 config.llm.api_key 为空"
+            pinfo.last_error = f"未set {pinfo.env_key} 且 config.llm.api_key 为None"
             pinfo.last_check_time = time.time()
             return
 
@@ -199,9 +199,9 @@ class ProviderRegistry:
             url = pinfo.default_base_url.rstrip("/")
             api_key = pinfo.resolved_api_key()
 
-            # 基于 transport 类型决定探测端点和 headers
+            # 基于 transport class型决定探测端点and headers
             if pinfo.transport == "anthropic_messages":
-                # Anthropic 系列：用 /v1/models 端点
+                # Anthropic 系column：用 /v1/models 端点
                 if "/v1" in url:
                     probe_url = f"{url}/models"
                 else:
@@ -214,7 +214,7 @@ class ProviderRegistry:
                 probe_url = f"{url.replace('/v1', '')}/api/tags"
                 headers = {}
             else:
-                # OpenAI 兼容接口（openai_chat transport）
+                # OpenAI 兼容interface（openai_chat transport）
                 if "/v1" in url:
                     probe_url = f"{url}/models"
                 else:
@@ -248,12 +248,12 @@ class ProviderRegistry:
             pinfo.last_check_time = time.time()
 
 
-# ---- 便捷函数（供外部直接调用） ----
+# ---- 便捷function（供外部直接call） ----
 
 def resolve_provider(provider_id: str) -> Optional[ProviderInfo]:
-    """从全局 registry 中查找 provider（便捷入口）
+    """fromglobal registry 中find provider（便捷入口）
 
-    若尚未注册，自动从 ProviderDef 系统注册。
+    若尚未注册，自动from ProviderDef system注册。
     """
     from arh.llm.providers_def import resolve_provider_full, normalize_provider
 
@@ -271,14 +271,14 @@ def resolve_provider(provider_id: str) -> Optional[ProviderInfo]:
 
 
 def resolve_api_key(provider_id: str, explicit_key: str = "") -> str:
-    """多源凭证解析（便捷入口）
+    """多源凭证parse（便捷入口）
 
     Args:
-        provider_id: provider id（支持别名）
+        provider_id: provider id（support别名）
         explicit_key: 显式 api_key（优先级最高）
 
     Returns:
-        解析到的 api_key
+        parseto's api_key
     """
     from arh.llm.providers_def import resolve_provider_full, resolve_api_key as _resolve
 
@@ -294,21 +294,21 @@ def build_provider_config(
     api_key: str = "",
     base_url: str = "",
 ) -> Dict[str, Any]:
-    """构建完整 provider 配置（便捷入口）
+    """构建完整 provider config（便捷入口）
 
     Args:
-        provider_id: provider id（支持别名）
+        provider_id: provider id（support别名）
         model_id: 模型名
         api_key: 显式 api_key
         base_url: 显式 base_url
 
     Returns:
-        可传给 provider 类的 config dict
+        可传给 provider class's config dict
     """
     from arh.llm.providers_def import build_provider_config as _build
 
     return _build(provider_id, model_id, api_key, base_url)
 
 
-# 全局实例
+# globalinstance
 provider_registry = ProviderRegistry()

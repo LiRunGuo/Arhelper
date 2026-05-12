@@ -1,8 +1,8 @@
 """
-通道注册表（原 AdapterRegistry，重命名为 ChannelRegistry 以对齐 OpenClaw 术语）
+通道注册table（原 AdapterRegistry，重命名为 ChannelRegistry 以align OpenClaw 术语）
 
-参考 OpenClaw 的 ChannelRegistry 设计，
-实现通道适配器的注册、发现和动态加载。
+参考 OpenClaw 's ChannelRegistry 设计，
+实现通道适配器's注册、发现anddynamicload。
 
 保留 AdapterRegistry 别名以向后兼容。
 """
@@ -16,9 +16,9 @@ logger = get_logger(__name__)
 
 
 class ChannelRegistry:
-    """通道注册表
+    """通道注册table
 
-    管理所有已注册的通道适配器类，支持动态注册和获取。
+    管理所有已注册's通道适配器class，supportdynamic注册andget。
     """
 
     def __init__(self):
@@ -30,11 +30,11 @@ class ChannelRegistry:
         logger.debug(f"注册通道: {channel_name}")
 
     def get(self, channel_name: str) -> Optional[Type[BaseAdapter]]:
-        """获取通道适配器类"""
+        """get通道适配器class"""
         return self._adapters.get(channel_name)
 
     def list_channels(self) -> list:
-        """列出所有已注册的通道"""
+        """column出所有已注册's通道"""
         return list(self._adapters.keys())
 
     def auto_discover(self) -> None:
@@ -64,7 +64,7 @@ class ChannelRegistry:
             pass
 
 
-# 全局通道注册表
+# global通道注册table
 channel_registry = ChannelRegistry()
 
 # 向后兼容别名

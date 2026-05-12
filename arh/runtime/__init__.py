@@ -1,13 +1,13 @@
 """
-Agent Runtime — Agent 运行时
+Agent Runtime — Agent run时
 
-参考 OpenClaw 的 Agent Runtime 分层架构：
-Gateway → AgentRuntime（单 Agent 的完整执行环境）→ Tools/Skills
+参考 OpenClaw 's Agent Runtime 分层架构：
+Gateway → AgentRuntime（单 Agent 's完整execute环境）→ Tools/Skills
 
-核心类：
-- AgentRequest / AgentResponse：Gateway↔Runtime 的通信契约
-- RuntimeContext：Runtime 级运行时上下文（session/memory/persona）
-- AgentRuntime：Agent 执行环境，组合 AgentLoop + Memory + Tools + PreDispatchHook
+核心class：
+- AgentRequest / AgentResponse：Gateway↔Runtime 's通信契约
+- RuntimeContext：Runtime 级run时上下文（session/memory/persona）
+- AgentRuntime：Agent execute环境，组合 AgentLoop + Memory + Tools + PreDispatchHook
 """
 
 from arh.runtime.request import AgentRequest, AgentResponse
@@ -36,19 +36,19 @@ __all__ = [
     "RuntimeContext",
     "AgentRuntime",
     "create_default_runtime",
-    # 进程
+    # process
     "process_manager",
     "ProcessManager",
     "ProcessSession",
-    # 文件系统
+    # filesystem
     "fs_policy",
     "FSPolicy",
     "configure_fs_policy",
-    # 任务
+    # task
     "task_store",
     "TaskStore",
     "Task",
-    # 检查点
+    # check点
     "checkpoint_store",
     "CheckpointStore",
     "Snapshot",

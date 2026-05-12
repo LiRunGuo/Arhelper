@@ -72,7 +72,7 @@ class StreamRenderer:
 
         # ===== 会话边界 =====
         if isinstance(event, StreamStart):
-            # 注：CLI 终端 prompt_toolkit 已经 echo 了用户输入
+            # 注：CLI 终端 prompt_toolkit ed经 echo 了用户输入
             # （形如 "ARH> ..."），这里再画一个 User Panel 会形成
             # "回声 + Panel" 的重复展示——所以默认不再渲染 User Panel。
             # WebSocket / 非交互渠道仍可通过 user_query 字段拿到原文。
@@ -101,7 +101,7 @@ class StreamRenderer:
 
         # ===== Turn 分隔 =====
         if isinstance(event, TurnStart):
-            # 简化：只在第 2 轮起显示细 rule，首轮的 panel 自带分隔效果
+            # 简化：只在第 2 轮起Display细 rule，首轮的 panel 自带分隔效果
             if self.show_llm_turns and event.turn > 1:
                 c.print(Rule(
                     f"[arh.dim]Turn {event.turn}[/]",
@@ -118,7 +118,7 @@ class StreamRenderer:
         # ===== LLM 调用 =====
         if isinstance(event, LLMCallStart):
             self._current_llm_start_time = time.time()
-            # 简化：不再独立一行显示 "思考中..."，只在 End 时汇总
+            # 简化：不再独立一行Display "思考中..."，只在 End 时汇总
             return
 
         if isinstance(event, LLMCallEnd):
@@ -146,7 +146,7 @@ class StreamRenderer:
                 cmd = (event.args or {}).get("command", "")
                 action = (event.args or {}).get("action", "")
                 display = cmd or action or self._format_args(event.args)
-                # 显示完整命令（最多 300 字），超长截断
+                # Display完整命令（最多 300 字），超长截断
                 if len(display) > 300:
                     display = display[:300] + "…"
                 c.print(
@@ -313,7 +313,7 @@ class StreamRenderer:
             return
 
         # ===== 回复补充（artifact 摘要 / 队列提示等） =====
-        # is_amendment=True 表示对已渲染的最终 reply 的轻量追加，
+        # is_amendment=True 表示对ed渲染的最终 reply 的轻量追加，
         # 不能再画完整 Panel（否则会出现"回复了两次"的观感）。
         if isinstance(event, TextComplete) and getattr(event, "is_amendment", False):
             body = (event.text or "").strip()
@@ -334,7 +334,7 @@ class StreamRenderer:
             # 根据 format 区分渲染方式（避免命令表被 Markdown 渲染折行）
             fmt = getattr(event, "format", "markdown")
 
-            # 防御：LLM 偶尔会返回空内容（max_tokens 用尽 / refusal /
+            # 防御：LLM 偶尔会Return空内容（max_tokens 用尽 / refusal /
             # 上下文过长被截断）。此时画一个空 Panel 会让用户以为程序卡死，
             # 改成显式的提示更友好。
             text_stripped = (event.text or "").strip()
@@ -342,12 +342,12 @@ class StreamRenderer:
                 c.print()
                 c.print(Panel(
                     Text.from_markup(
-                        "[arh.warn]⚠ 模型返回空内容[/]\n"
-                        "[arh.muted]可能原因：max_tokens 已用尽 / 上下文过长被截断 / "
+                        "[arh.warn]⚠ 模型Return空内容[/]\n"
+                        "[arh.muted]可能原因：max_tokens ed用尽 / 上下文过长被截断 / "
                         "模型 refusal。\n建议：[/]\n"
                         "  [arh.muted]· `/compress` 压缩历史后 `/retry`[/]\n"
                         "  [arh.muted]· `/usage` 查看 token 使用情况[/]\n"
-                        "  [arh.muted]· `/model` 切换模型[/]"
+                        "  [arh.muted]· `/model` Switch model[/]"
                     ),
                     title=f"[arh.panel_title_fail]{ICON.ASSISTANT} ARH · 空回复[/]",
                     title_align="left",
@@ -383,7 +383,7 @@ class StreamRenderer:
                 c.print()
                 if is_long_doc:
                     # 长文档：不套 Panel，直接印（hermes /help 风格 —— 避免 Panel 折行中文）
-                    # 注：Rule 已在模块顶层 import，不要在这里再 import 否则
+                    # 注：Rule ed在模块顶层 import，不要在这里再 import 否则
                     # Python 会把 Rule 当成整个 render 方法的局部变量，
                     # 让前面分支（TurnStart 等）里引用 Rule 时抛 UnboundLocalError
                     c.print(Rule(
@@ -394,7 +394,7 @@ class StreamRenderer:
                     c.print(body_rich)
                     c.print(Rule(style=COLORS["primary_dim"]))
                 else:
-                    # 短命令回复：包紧凑 Panel（标题+信息更美观）
+                    # 短命令回复：包紧凑 Panel（标题+Info更美观）
                     panel_title = f"[arh.panel_title]{ICON.ASSISTANT} {title_str or 'ARH'}[/]"
                     c.print(
                         Panel(
@@ -408,7 +408,7 @@ class StreamRenderer:
                 return
 
             if fmt == "ansi":
-                # 已含 ANSI 码（如彩色表格），不加 Panel 直接打
+                # ed含 ANSI 码（如彩色表格），不加 Panel 直接打
                 c.print()
                 c.print(event.text)
                 return
@@ -439,11 +439,11 @@ class StreamRenderer:
                 )
             return
 
-        # ===== 错误/中止 =====
+        # ===== Error/中止 =====
         if isinstance(event, AbortEvent):
             c.print(
                 Text.from_markup(
-                    f"  [arh.error]{ICON.ABORT}[/] [arh.error]已中止:[/] [arh.muted]{event.reason}[/]"
+                    f"  [arh.error]{ICON.ABORT}[/] [arh.error]ed中止:[/] [arh.muted]{event.reason}[/]"
                 )
             )
             return
@@ -464,7 +464,7 @@ class StreamRenderer:
         """Hermes 风格的底部状态条：
         ⚕ kimi-k2.6 │ 26.5K/262.1K │ [████░░░░░░] 40% │ 12 turns │ 13.4s
 
-        从 StreamEnd + 当前 config 拼出。失败时返回 None（外层吞掉）。
+        从 StreamEnd + 当前 config 拼出。Failed时Return None（外层吞掉）。
         """
         try:
             from arh.core.config import get_config

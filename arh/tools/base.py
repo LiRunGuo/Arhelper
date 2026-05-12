@@ -1,16 +1,15 @@
-"""
-工具基类与结果类型
+"""Tool base classes and result types
 
-参考 OpenClaw 的 AgentTool + ToolInputError 设计模式，
-实现工业级工具定义接口。
+References OpenClaw's AgentTool + ToolInputError design pattern,
+implements industrial-grade tool definition interface.
 
-关键设计：
-- ToolErrorCategory：结构化错误分类，LLM 可据此做差异化处理
-- ToolInputError：参数验证异常，对应 HTTP 400
-- ToolResult：工具执行结果的标准化封装，支持便利工厂方法
-- BaseTool ABC：所有工具的基类，内置 ParamReader 参数验证
-- to_api_schema()：生成 LLM function calling 兼容的 JSON Schema
-- is_read_only()：标记只读工具可并发执行（参考 Claude Code 的分区执行）
+Key design:
+- ToolErrorCategory: structured error classification, enabling LLM to handle errors differently
+- ToolInputError: parameter validation exception, corresponds to HTTP 400
+- ToolResult: standardized wrapper for tool execution results, with convenience factory methods
+- BaseTool ABC: base class for all tools, built-in ParamReader parameter validation
+- to_api_schema(): generates LLM function calling compatible JSON Schema
+- is_read_only(): marks read-only tools for concurrent execution (referencing Claude Code's partitioned execution)
 """
 
 import json
@@ -20,31 +19,31 @@ from typing import Any, Dict, List, Optional
 
 
 # ---------------------------------------------------------------------------
-# 错误体系
+# Error hierarchy
 # ---------------------------------------------------------------------------
 
 class ToolErrorCategory:
-    """工具错误分类
+    """Tool error categories
 
-    参考 OpenClaw 的 ToolInputError 层次，为工具错误提供结构化分类，
-    使 LLM 和上层逻辑可按错误类型做差异化处理。
+    References OpenClaw's ToolInputError hierarchy, provides structured classification for tool errors,
+    enabling LLM and upper-layer logic to handle errors differently by type.
     """
-    INPUT = "input"             # 参数错误 (HTTP 400)
-    NETWORK = "network"         # 网络超时/连接失败
-    AUTH = "auth"               # 权限不足 (HTTP 403)
-    NOT_FOUND = "not_found"     # 资源不存在 (HTTP 404)
-    RATE_LIMIT = "rate_limit"   # 限流 (HTTP 429)
-    INTERNAL = "internal"       # 内部错误
+    INPUT = "input"             # Parameter error (HTTP 400)
+    NETWORK = "network"         # Network timeout/connection failure
+    AUTH = "auth"               # Permission denied (HTTP 403)
+    NOT_FOUND = "not_found"     # Resource not found (HTTP 404)
+    RATE_LIMIT = "rate_limit"   # Rate limited (HTTP 429)
+    INTERNAL = "internal"       # Internal error
 
 
 class ToolInputError(Exception):
-    """工具参数错误
+    """Tool parameter error
 
-    参考 OpenClaw 的 ToolInputError，用于参数验证失败时抛出。
-    AgentLoop 会捕获此异常并转为 ToolResult.input_error()。
+    References OpenClaw's ToolInputError, raised for parameter validation failures.
+    AgentLoop will catch this exception and convert to ToolResult.input_error().
 
     Attributes:
-        param: 出错的参数名
+        param: The name of the parameter that caused the error
     """
 
     def __init__(self, message: str, param: str = ""):
@@ -53,14 +52,14 @@ class ToolInputError(Exception):
 
 
 # ---------------------------------------------------------------------------
-# 工具结果
+# Tool Results
 # ---------------------------------------------------------------------------
 
 @dataclass
 class ToolResult:
-    """工具执行结果
+    """Tool execution result
 
-    统一封装工具执行的输出，支持文本、结构化数据和错误信息。
+    Unified wrapper for tool execution output, supporting text, structured data, and error information.
     """
 
     output: str = ""
@@ -79,33 +78,33 @@ class ToolResult:
         return self.output
 
     def to_message_content(self, max_chars: int = 0) -> str:
-        """转为 LLM 消息内容格式
+        """Convert to LLM message content format
 
         Args:
-            max_chars: 最大字符数，0=不限。超出时截断并附加提示。
+            max_chars: Maximum characters, 0=unlimited. Truncated with appended hint when exceeded.
         """
         if self.is_error:
             cat = f"[{self.error_category}] " if self.error_category else ""
-            content = f"工具执行错误: {cat}{self.error}"
+            content = f"Tool execution error: {cat}{self.error}"
         elif self.data:
             content = json.dumps(self.data, ensure_ascii=False)
         else:
             content = self.output
 
         if max_chars > 0 and len(content) > max_chars:
-            content = content[:max_chars] + f"\n...(结果已截断，共 {len(content)} 字符)"
+            content = content[:max_chars] + f"\n...(result truncated, total {len(content)} chars)"
         return content
 
-    # ---- 便利工厂方法 ----
+    # ---- Convenience factory methods ----
 
     @staticmethod
     def ok(output: str = "", data: Optional[Dict[str, Any]] = None, **meta) -> "ToolResult":
-        """成功结果"""
+        """Successful result"""
         return ToolResult(output=output, data=data, metadata=meta)
 
     @staticmethod
     def input_error(message: str, param: str = "") -> "ToolResult":
-        """参数错误 (HTTP 400)"""
+        """Parameter error (HTTP 400)"""
         return ToolResult(
             error=message, is_error=True,
             error_category=ToolErrorCategory.INPUT,
@@ -114,160 +113,160 @@ class ToolResult:
 
     @staticmethod
     def network_error(message: str) -> "ToolResult":
-        """网络错误"""
+        """Network error"""
         return ToolResult(error=message, is_error=True, error_category=ToolErrorCategory.NETWORK)
 
     @staticmethod
     def auth_error(message: str) -> "ToolResult":
-        """权限错误 (HTTP 403)"""
+        """Permission error (HTTP 403)"""
         return ToolResult(error=message, is_error=True, error_category=ToolErrorCategory.AUTH)
 
     @staticmethod
     def not_found_error(message: str) -> "ToolResult":
-        """资源不存在 (HTTP 404)"""
+        """Resource not found (HTTP 404)"""
         return ToolResult(error=message, is_error=True, error_category=ToolErrorCategory.NOT_FOUND)
 
     @staticmethod
     def rate_limit_error(message: str) -> "ToolResult":
-        """限流错误 (HTTP 429)"""
+        """Rate limit error (HTTP 429)"""
         return ToolResult(error=message, is_error=True, error_category=ToolErrorCategory.RATE_LIMIT)
 
     @staticmethod
     def internal_error(message: str) -> "ToolResult":
-        """内部错误"""
+        """Internal error"""
         return ToolResult(error=message, is_error=True, error_category=ToolErrorCategory.INTERNAL)
 
 
 # ---------------------------------------------------------------------------
-# 工具基类
+# Tool Base Class
 # ---------------------------------------------------------------------------
 
 class BaseTool(ABC):
-    """工具基类
+    """Tool Base Class
 
-    所有 LLM 可调用的工具必须继承此类。
+    All LLM-callable tools must inherit from this class.
 
-    子类需要实现：
-    - name: 工具唯一标识符
-    - description: 工具功能描述（LLM 根据此描述决定何时调用）
-    - input_schema: 输入参数的 JSON Schema
-    - execute(): 异步执行方法
+    Subclasses must implement:
+    - name: Tool unique identifier
+    - description: Tool function description (LLM decides when to call based on this)
+    - input_schema: JSON Schema for input parameters
+    - execute(): Async execution method
 
-    可选覆盖：
-    - is_read_only(): 只读工具标记（只读工具可并发执行）
-    - is_concurrency_safe(): 并发安全标记
-    - get_timeout(): 工具执行超时秒数
-    - get_max_result_chars(): 返回给 LLM 的最大字符数
-    - get_description(context): 动态描述
-    - get_display_summary(): UI 显示摘要
+    Optional overrides:
+    - is_read_only(): Read-only tool flag (read-only tools can execute concurrently)
+    - is_concurrency_safe(): Concurrency safety flag
+    - get_timeout(): Tool execution timeout in seconds
+    - get_max_result_chars(): Max characters returned to LLM
+    - get_description(context): Dynamic description
+    - get_display_summary(): UI display summary
     """
 
     @property
     @abstractmethod
     def name(self) -> str:
-        """工具唯一标识符"""
+        """Tool unique identifier"""
         pass
 
     @property
     def description(self) -> str:
-        """工具功能描述，供 LLM 理解工具用途
+        """Tool function description for LLM to understand tool purpose
 
-        默认调用 get_description()，子类可覆盖 get_description() 实现动态描述。
+        Default calls get_description(), subclasses can override get_description() for dynamic descriptions.
         """
         return self.get_description()
 
     @property
     @abstractmethod
     def input_schema(self) -> Dict[str, Any]:
-        """输入参数的 JSON Schema"""
+        """Input parameters JSON Schema"""
         pass
 
     @abstractmethod
     async def execute(self, **kwargs) -> ToolResult:
-        """执行工具
+        """Execute tool
 
         Args:
-            **kwargs: 与 input_schema 匹配的参数
+            **kwargs: Parameters matching input_schema
 
         Returns:
-            ToolResult 执行结果
+            ToolResult execution result
         """
         pass
 
-    # ---- 可选覆盖 ----
+    # ---- optional覆盖 ----
 
     def is_read_only(self) -> bool:
-        """是否为只读工具
+        """isnot为只读tool
 
-        只读工具不修改任何状态，可安全并发执行。
+        只读toolnot修改任何status，可安全concurrentexecute。
         """
         return True
 
     def is_concurrency_safe(self) -> bool:
-        """是否并发安全"""
+        """isnotconcurrent安全"""
         return self.is_read_only()
 
     def requires_plan(self) -> bool:
-        """是否需要先经过 PlanMode 审批才能调用
+        """isnot需要先经ed PlanMode 审批才能call
 
-        写入性工具（write_file/edit_file/exec/crawl）应返回 True。
-        Agent 在 plan 模式下调用此类工具会被 PlanGate 拦截，
-        必须先调 exit_plan_mode 工具申请进入执行模式。
+        write性tool（write_file/edit_file/exec/crawl）应return True。
+        Agent in plan mode下call此classtool会被 PlanGate 拦截，
+        required先调 exit_plan_mode tool申请进入executemode。
         """
         return False
 
-    # ---- 并发分级（Phase N） ----
-    # 子类可覆盖此属性标注工具的并发安全级别：
-    #   "read_only"     — 纯读取（read_file/grep/glob），可完全并发
-    #   "parallel_safe" — 无副作用调外部（search_paper/web_fetch/web_search），可并发
-    #   "exclusive"     — 有副作用（write_file/edit_file/exec），必须串行
+    # ---- concurrent分级（Phase N） ----
+    # 子class可覆盖此attribute标注tool'sconcurrent安全level：
+    #   "read_only"     — 纯read（read_file/grep/glob），可完全concurrent
+    #   "parallel_safe" — 无副作用调外部（search_paper/web_fetch/web_search），可concurrent
+    #   "exclusive"     — 有副作用（write_file/edit_file/exec），requiredserial
     # 未覆盖时由 concurrency.get_tool_concurrency_class 根据 is_read_only 推断
     concurrency_class: str = ""
 
     def get_timeout(self) -> float:
-        """工具执行超时秒数，0=不限"""
+        """toolexecutetimeout秒数，0=not限"""
         return 0
 
     def get_max_result_chars(self) -> int:
-        """工具返回给 LLM 的最大字符数"""
+        """toolreturn给 LLM 's最大字符数"""
         return 8000
 
     def get_description(self, context: Optional[Dict[str, Any]] = None) -> str:
-        """动态描述，子类可覆盖以根据上下文调整
+        """dynamicdescription，子class可覆盖以根据上下文调整
 
         Args:
-            context: 运行时上下文（如已注册爬虫列表等）
+            context: run时上下文（如已注册爬虫columntable等）
         """
-        # 默认实现：子类如果覆盖了 description property 则此处返回之
-        # 由于 description property 调用本方法，不能再用 self.description 避免递归
-        # 子类应直接覆盖本方法返回静态描述，或在 description property 中定义
+        # 默认实现：子classif覆盖 description property 则此处return之
+        # 由于 description property call本method，not能再用 self.description 避免递归
+        # 子class应直接覆盖本methodreturnstaticdescription，orin description property 中定义
         return ""
 
     def get_display_summary(self) -> str:
-        """UI 显示的一行摘要"""
+        """UI display's一row摘要"""
         desc = self.get_description()
         return desc.split("。")[0].split(".")[0][:60]
 
-    # ---- ParamReader 参数验证工具 ----
+    # ---- ParamReader parameterverifytool ----
 
     def _require_str(self, kwargs: Dict[str, Any], key: str, label: str = "") -> str:
-        """必填字符串参数，空/缺失抛 ToolInputError
+        """必填stringparameter，None/缺失抛 ToolInputError
 
         Args:
-            kwargs: 工具参数字典
-            key: 参数名
-            label: 错误提示中的参数标签
+            kwargs: toolparameterdict
+            key: parameter名
+            label: error提示中'sparameter标签
 
         Returns:
-            去除首尾空白的字符串值
+            去除首尾None白'sstringvalue
         """
         val = kwargs.get(key, "")
         if not val or (isinstance(val, str) and not val.strip()):
-            raise ToolInputError(f"缺少必填参数: {label or key}", param=key)
+            raise ToolInputError(f"缺少必填parameter: {label or key}", param=key)
         return val.strip() if isinstance(val, str) else str(val).strip()
 
     def _optional_str(self, kwargs: Dict[str, Any], key: str, default: str = "") -> str:
-        """可选字符串参数"""
+        """optionalstringparameter"""
         val = kwargs.get(key, default)
         if isinstance(val, str) and val:
             return val.strip()
@@ -281,7 +280,7 @@ class BaseTool(ABC):
         min_val: Optional[int] = None,
         max_val: Optional[int] = None,
     ) -> int:
-        """可选整数参数，支持范围约束"""
+        """optionalintegerparameter，support范围约束"""
         val = kwargs.get(key, default)
         if not isinstance(val, int):
             try:
@@ -294,21 +293,21 @@ class BaseTool(ABC):
             val = min(val, max_val)
         return val
 
-    # ---- Schema 生成 ----
+    # ---- Schema generate ----
 
     def to_api_schema(
         self,
         provider: str = "openai",
         context: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """生成 LLM function calling 兼容的 API schema
+        """generate LLM function calling 兼容's API schema
 
         Args:
             provider: LLM 提供者 ("openai", "anthropic", "gemini")
-            context: 运行时上下文，用于动态描述
+            context: run时上下文，用于dynamicdescription
 
         Returns:
-            function calling 格式的字典
+            function calling format'sdict
         """
         schema = {
             "type": "function",
@@ -326,19 +325,19 @@ class BaseTool(ABC):
 # ---------------------------------------------------------------------------
 
 def normalize_tool_schema(schema: Dict[str, Any], provider: str = "openai") -> Dict[str, Any]:
-    """按 LLM 提供者归一化工具 schema
+    """按 LLM 提供者归一化tool schema
 
-    不同 LLM 提供者对 JSON Schema 的支持不同，需要针对性处理：
-    - Anthropic: 不支持 additionalProperties，需递归移除
-    - OpenAI: 严格模式需 additionalProperties: false
-    - Gemini: 不支持 $defs
+    not同 LLM 提供者对 JSON Schema 'ssupportnot同，需要针对性process：
+    - Anthropic: notsupport additionalProperties，需递归remove
+    - OpenAI: 严格mode需 additionalProperties: false
+    - Gemini: notsupport $defs
 
     Args:
-        schema: OpenAI function calling 格式的工具 schema
+        schema: OpenAI function calling format'stool schema
         provider: LLM 提供者标识
 
     Returns:
-        归一化后的 schema
+        归一化后's schema
     """
     if provider in ("anthropic", "claude"):
         _strip_additional_properties(schema)
@@ -348,7 +347,7 @@ def normalize_tool_schema(schema: Dict[str, Any], provider: str = "openai") -> D
 
 
 def _strip_additional_properties(obj: Any) -> None:
-    """递归移除 additionalProperties 字段（Anthropic 不支持）"""
+    """递归remove additionalProperties field（Anthropic notsupport）"""
     if isinstance(obj, dict):
         obj.pop("additionalProperties", None)
         for v in obj.values():
@@ -359,7 +358,7 @@ def _strip_additional_properties(obj: Any) -> None:
 
 
 def _strip_defs(obj: Any) -> None:
-    """递归移除 $defs 字段（Gemini 不支持）"""
+    """递归remove $defs field（Gemini notsupport）"""
     if isinstance(obj, dict):
         obj.pop("$defs", None)
         for v in obj.values():

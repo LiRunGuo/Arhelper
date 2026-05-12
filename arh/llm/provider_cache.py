@@ -1,25 +1,25 @@
 """
-ProviderCache — LLM Provider 实例缓存
+ProviderCache — LLM Provider instancecache
 
 旧 dispatch_stream 每轮都 `provider_cls(config.llm.model_dump())` 重建：
-  - 每次新建 httpx.AsyncClient（连接池失效）
+  - 每次新建 httpx.AsyncClient（connect池失效）
   - Anthropic ephemeral prompt cache 跨轮无法命中
-  - Provider 健康探测 + 智能降级逻辑（fallback / unreachable 处理）每轮重跑
+  - Provider 健康探测 + 智能降级逻辑（fallback / unreachable process）每轮重跑
 
-本模块提供 `resolve_provider()`：
-  - 输入：当前 LLM 配置（provider_name/model/base_url/api_key）
-  - 输出：(provider_instance, active_provider_name)
-  - 缓存：相同配置返回同一个实例；配置变更（key 变化）失效旧实例
+本module提供 `resolve_provider()`：
+  - input：when前 LLM config（provider_name/model/base_url/api_key）
+  - output：(provider_instance, active_provider_name)
+  - cache：相同configreturn同一个instance；config变更（key 变化）失效旧instance
 
 设计：
-  - 缓存键 = (provider_name, model, base_url, api_key) 的元组
-  - 进程内全局单缓存（dispatch_stream 在多 session 下共享同一个 provider 实例
-    是安全的，因为 provider 自身无 session 状态，仅是 httpx Client + 配置）
-  - 线程安全：dict 写入加锁，读取无锁（dict 自身在 CPython 下原子访问）
-  - 显式 invalidate API：/llm set / /model 命令切换后清缓存
+  - cachekey = (provider_name, model, base_url, api_key) 'stuple
+  - process内global单cache（dispatch_stream in多 session 下shared同一个 provider instance
+    is安全's，因为 provider 自身无 session status，仅is httpx Client + config）
+  - thread安全：dict write加锁，read无锁（dict 自身in CPython 下原子访问）
+  - 显式 invalidate API：/llm set / /model command切换后清cache
 
-healthy / auth_failed / unreachable 等智能降级逻辑保留在 dispatch_stream 内，
-本模块仅做"已知配置 → 已构建实例"的映射。
+healthy / auth_failed / unreachable 等智能降级逻辑保留in dispatch_stream 内，
+本module仅做"已知config → 已构建instance"'smap。
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def _make_key(provider_name: str, llm_config: Dict[str, Any]) -> _CacheKey:
         provider_name or "",
         llm_config.get("model", "") or "",
         llm_config.get("base_url", "") or "",
-        # api_key 也参与 key — 切了 key 必须重建（旧 client 持有的认证态作废）
+        # api_key 也参with key — 切 key required重建（旧 client 持有's认证态作废）
         llm_config.get("api_key", "") or "",
     )
 
@@ -52,24 +52,24 @@ def get_or_build(
     llm_config: Dict[str, Any],
     provider_cls: type,
 ) -> Any:
-    """获取缓存的 provider 实例，未命中时构建并缓存。
+    """getcache's provider instance，未命中时构建并cache。
 
     Args:
         provider_name: provider id（"openai" / "anthropic" / "ollama" / ...）
-        llm_config: 完整 llm 配置 dict（model_dump 结果）
-        provider_cls: BaseLLMProvider 子类
+        llm_config: 完整 llm config dict（model_dump 结果）
+        provider_cls: BaseLLMProvider 子class
 
     Returns:
-        provider 实例
+        provider instance
     """
     key = _make_key(provider_name, llm_config)
 
-    # fast path：cache hit（无锁；dict 读在 CPython 下原子）
+    # fast path：cache hit（无锁；dict 读in CPython 下原子）
     cached = _cache.get(key)
     if cached is not None:
         return cached
 
-    # slow path：构建 + 缓存（加锁防 race condition）
+    # slow path：构建 + cache（加锁防 race condition）
     with _lock:
         cached = _cache.get(key)
         if cached is not None:
@@ -84,13 +84,13 @@ def get_or_build(
 
 
 def invalidate(provider_name: Optional[str] = None) -> int:
-    """清缓存。
+    """清cache。
 
     Args:
-        provider_name: 仅清此 provider 的所有实例；None 表示全清
+        provider_name: 仅清此 provider 's所有instance；None table示全清
 
     Returns:
-        清掉的实例数量
+        清掉'sinstancecount
     """
     with _lock:
         if provider_name is None:
@@ -108,5 +108,5 @@ def invalidate(provider_name: Optional[str] = None) -> int:
 
 
 def cache_size() -> int:
-    """当前缓存的 provider 实例数（调试 / 测试用）"""
+    """when前cache's provider instance数（debug / 测试用）"""
     return len(_cache)

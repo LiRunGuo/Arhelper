@@ -1,11 +1,11 @@
 """
 Gateway ↔ Runtime 通信契约
 
-AgentRequest：Gateway 传给 Runtime 的请求
-AgentResponse：Runtime 返回给 Gateway 的响应
+AgentRequest：Gateway 传给 Runtime 'srequest
+AgentResponse：Runtime return给 Gateway 'sresponse
 
-设计参考 OpenClaw 的 MessageRequest/MessageResponse，
-但简化为 Python dataclass，避免过度设计。
+设计参考 OpenClaw 's MessageRequest/MessageResponse，
+但简化为 Python dataclass，避免ed度设计。
 """
 
 from dataclasses import dataclass, field
@@ -17,27 +17,27 @@ from arh.gateway.session_store import SessionInfo
 
 @dataclass
 class AgentRequest:
-    """Agent 请求
+    """Agent request
 
-    Gateway 调用 Runtime 时的标准输入。
-    包含原始消息、会话信息和可选的运行时覆盖参数。
+    Gateway call Runtime 时's标准input。
+    包含原始消息、会话infoandoptional'srun时覆盖parameter。
     """
     message: UnifiedMessage
     session: SessionInfo
-    # 可选：覆盖 Runtime 默认参数
-    tool_allow: Optional[List[str]] = None   # 限定本次可用的工具
-    max_turns: Optional[int] = None          # 覆盖最大工具轮数
+    # optional：覆盖 Runtime 默认parameter
+    tool_allow: Optional[List[str]] = None   # 限定本次可用'stool
+    max_turns: Optional[int] = None          # 覆盖最大tool轮数
     persona_id: Optional[str] = None         # 指定 persona
-    # 子 Agent 独立 prompt（若非空，不走 ContextBuilder，直接用此 prompt）
+    # 子 Agent isolated prompt（若非None，not走 ContextBuilder，直接用此 prompt）
     system_prompt_override: Optional[str] = None
     extra_context: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class AgentResponse:
-    """Agent 响应
+    """Agent response
 
-    Runtime 返回给 Gateway 的结果。
+    Runtime return给 Gateway 's结果。
     """
     reply: str = ""
     is_error: bool = False
@@ -52,4 +52,4 @@ class AgentResponse:
 
     @staticmethod
     def from_error(message: str) -> "AgentResponse":
-        return AgentResponse(is_error=True, error_message=message, reply=f"错误: {message}")
+        return AgentResponse(is_error=True, error_message=message, reply=f"error: {message}")

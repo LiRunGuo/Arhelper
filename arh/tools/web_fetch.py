@@ -1,8 +1,8 @@
 """
-网页内容获取工具
+网页内容gettool
 
-获取指定 URL 的网页内容并提取文本。
-支持系统代理（http_proxy/https_proxy 环境变量）。
+get指定 URL 's网页内容并提取文本。
+supportsystem代理（http_proxy/https_proxy 环境变量）。
 """
 
 import os
@@ -15,20 +15,20 @@ logger = get_logger(__name__)
 
 
 def _get_proxy_url() -> str:
-    """从环境变量获取代理 URL"""
+    """from环境变量get代理 URL"""
     return os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or ""
 
 
-_DESC = "获取指定 URL 的网页内容。当需要读取某个网页的详细内容时使用。"
+_DESC = "get指定 URL 's网页内容。when需要read某个网页's详细内容时使用。"
 
 
 class WebFetchTool(BaseTool):
     concurrency_class = "parallel_safe"
 
-    """网页内容获取工具
+    """网页内容gettool
 
-    获取指定 URL 的网页内容，提取主要文本信息。
-    支持系统代理。
+    get指定 URL 's网页内容，提取主要文本info。
+    supportsystem代理。
     """
 
     @property
@@ -45,11 +45,11 @@ class WebFetchTool(BaseTool):
             "properties": {
                 "url": {
                     "type": "string",
-                    "description": "要获取内容的网页 URL",
+                    "description": "要get内容's网页 URL",
                 },
                 "max_length": {
                     "type": "integer",
-                    "description": "返回内容的最大字符数，默认3000",
+                    "description": "return内容's最大字符数，默认3000",
                 },
             },
             "required": ["url"],
@@ -62,7 +62,7 @@ class WebFetchTool(BaseTool):
         return 12000  # 网页内容可能较长
 
     def get_display_summary(self) -> str:
-        return "获取网页文本内容"
+        return "get网页文本内容"
 
     async def execute(self, **kwargs) -> ToolResult:
         url = self._require_str(kwargs, "url", "网页 URL")
@@ -73,14 +73,14 @@ class WebFetchTool(BaseTool):
             from arh.tools.ssrf_guard import validate_url
             validate_url(url)
         except ImportError:
-            pass  # ssrf_guard 不存在时跳过
+            pass  # ssrf_guard not存in时skip
         except Exception as e:
             return ToolResult.input_error(str(e), param="url")
 
         try:
             import httpx
 
-            # 构建客户端，支持代理
+            # 构建客户端，support代理
             proxy_url = _get_proxy_url()
             client_kwargs = {
                 "timeout": 30.0,
@@ -102,7 +102,7 @@ class WebFetchTool(BaseTool):
             html = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", html, flags=re.DOTALL | re.IGNORECASE)
             # 去除 HTML 标签
             text = re.sub(r"<[^>]+>", " ", html)
-            # 清理空白
+            # 清理None白
             text = re.sub(r"\s+", " ", text).strip()
 
             if len(text) > max_length:
@@ -113,7 +113,7 @@ class WebFetchTool(BaseTool):
                 data={"url": url, "content": text, "length": len(text)},
             )
         except ImportError:
-            return ToolResult.input_error("网页获取需要安装 httpx: pip install httpx")
+            return ToolResult.input_error("网页get需要安装 httpx: pip install httpx")
         except Exception as e:
-            logger.error(f"网页获取工具执行失败: {e}", exc_info=True)
+            logger.error(f"网页gettoolexecutefailed: {e}", exc_info=True)
             return ToolResult.internal_error(str(e))

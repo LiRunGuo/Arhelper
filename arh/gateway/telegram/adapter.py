@@ -2,12 +2,12 @@
 Telegram Bot 适配器（完整实现）
 
 基于 python-telegram-bot 实现 Telegram Bot 适配，
-参考 AstrBot 的 TelegramPlatformAdapter 设计：
-- 支持 polling 和 webhook 两种模式
-- 自动注册 Bot 命令
+参考 AstrBot 's TelegramPlatformAdapter 设计：
+- support polling and webhook 两种mode
+- 自动注册 Bot command
 - 消息标准化转换
-- 支持群组 @提及触发
-- 支持自定义 API 地址（国内用户可替换）
+- support群组 @提及触发
+- support自定义 API 地址（国内用户可替换）
 """
 
 from typing import Any, Dict, Optional
@@ -30,12 +30,12 @@ logger = get_logger(__name__)
 class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
     """Telegram Bot 适配器
 
-    组合了：OutboundMixin、StreamingMixin、GroupMixin、SecurityMixin。
-    参考 AstrBot 的设计：
+    组合：OutboundMixin、StreamingMixin、GroupMixin、SecurityMixin。
+    参考 AstrBot 's design：
     - 使用 python-telegram-bot 库
-    - 支持 polling 模式（默认）和 webhook 模式
-    - 自动注册 Bot 命令
-    - 支持自定义 API 地址
+    - support polling mode（默认）and webhook mode
+    - 自动注册 Bot command
+    - support自定义 API 地址
     """
 
     channel_name = "telegram"
@@ -56,7 +56,7 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
     async def init(self) -> None:
         token = self.config.get("token", "")
         if not token:
-            raise ValueError("Telegram Bot Token 未配置")
+            raise ValueError("Telegram Bot Token 未config")
 
         self._allowed_users = set(self.config.get("allowed_users", []))
         self._group_require_mention = self.config.get("group_require_mention", True)
@@ -75,16 +75,16 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
 
             self._application = builder.build()
             self._bot_info = await self._application.bot.get_me()
-            logger.info(f"Telegram Bot 初始化成功: @{self._bot_info.username}")
+            logger.info(f"Telegram Bot initializationsuccess: @{self._bot_info.username}")
         except ImportError:
             raise ImportError("请安装 python-telegram-bot: pip install python-telegram-bot")
         except Exception as e:
-            raise RuntimeError(f"Telegram Bot 初始化失败: {e}")
+            raise RuntimeError(f"Telegram Bot initializationfailed: {e}")
 
     async def start_listening(self) -> None:
-        """启动 Telegram Bot 监听"""
+        """start Telegram Bot 监听"""
         if not self._application:
-            logger.error("Telegram Bot 未初始化")
+            logger.error("Telegram Bot 未initialization")
             return
 
         self._running = True
@@ -92,31 +92,31 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
 
         from telegram.ext import MessageHandler, filters, CommandHandler
 
-        # 注册消息处理器
+        # 注册消息process器
         self._application.add_handler(
             MessageHandler(filters.ALL & ~filters.COMMAND, self._message_handler)
         )
 
-        # 注册命令处理器
+        # 注册commandprocess器
         for cmd in ["start", "help", "search", "recommend", "analyze", "topic", "trend", "daily"]:
             self._application.add_handler(
                 CommandHandler(cmd, self._command_handler)
             )
 
-        # 启动 polling
-        logger.info("Telegram Bot 开始监听（polling 模式）")
+        # start polling
+        logger.info("Telegram Bot start监听（polling mode）")
         try:
             await self._application.initialize()
             await self._application.start()
             await self._application.updater.start_polling(drop_pending_updates=True)
 
-            # 保持运行
+            # 保持run
             while self._running:
                 import asyncio
                 await asyncio.sleep(1)
 
         except Exception as e:
-            logger.error(f"Telegram Bot 运行出错: {e}")
+            logger.error(f"Telegram Bot run出错: {e}")
             if self._running:
                 # 自动重连
                 logger.info("5秒后尝试重连...")
@@ -126,7 +126,7 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
                     await self.start_listening()
 
     async def stop_listening(self) -> None:
-        """停止 Telegram Bot"""
+        """stop Telegram Bot"""
         self._running = False
         self._status = AdapterStatus.STOPPED
         if self._application:
@@ -136,21 +136,21 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
                 await self._application.shutdown()
             except Exception:
                 pass
-        logger.info("Telegram Bot 已停止监听")
+        logger.info("Telegram Bot 已stop监听")
 
     async def _message_handler(self, update, context) -> None:
-        """处理 Telegram 消息"""
+        """process Telegram 消息"""
         if not update.message:
             return
 
-        # 安全检查
+        # 安全check
         user_id = str(update.effective_user.id) if update.effective_user else ""
         if update.effective_chat.type in ("group", "supergroup"):
             if not self.check_group_allowed(str(update.effective_chat.id)):
                 return
             # 群组中需要 @提及
             if self.require_mention(UnifiedMessage(channel=self.channel_name, is_group=True)):
-                # 检查消息中是否 @了 bot
+                # check消息中isnot @ bot
                 if not update.message.entities:
                     return
                 mentioned = False
@@ -169,28 +169,28 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
         # 转换为统一消息
         message = self.normalize_message(update)
 
-        # 调用消息回调
+        # call消息回调
         if self.message_callback:
             reply = await self.message_callback(message)
             if reply:
                 await self.send_message(message.chat_id, reply)
 
     async def _command_handler(self, update, context) -> None:
-        """处理 Telegram 命令"""
+        """process Telegram command"""
         if not update.message:
             return
 
-        # 将命令转换为自然语言格式，统一由 NLU 处理
+        # 将command转换为自然语言format，统一由 NLU process
         command = update.message.text.split()[0].replace("/", "")
         args = " ".join(update.message.text.split()[1:])
 
-        # 命令到自然语言的映射
+        # commandto自然语言'smap
         cmd_map = {
             "start": "/help",
             "help": "/help",
-            "search": f"搜索 {args}" if args else "/搜索",
+            "search": f"search {args}" if args else "/search",
             "recommend": f"推荐 {args}" if args else "/推荐",
-            "analyze": f"解析 {args}" if args else "/解析",
+            "analyze": f"parse {args}" if args else "/parse",
             "topic": f"选题 {args}" if args else "/选题",
             "trend": f"趋势 {args}" if args else "/趋势",
             "daily": "/推送",
@@ -208,7 +208,7 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
     # ---- OutboundMixin 实现 ----
 
     async def send_message(self, chat_id: str, content: str, **kwargs) -> None:
-        """发送文本消息"""
+        """send文本消息"""
         if not self._application:
             return
         try:
@@ -218,17 +218,17 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
                 parse_mode="Markdown" if self.capabilities.markdown else None,
             )
         except Exception as e:
-            # Markdown 解析失败时降级为纯文本
+            # Markdown parsefailed时降级为纯文本
             try:
                 await self._application.bot.send_message(
                     chat_id=int(chat_id),
                     text=content,
                 )
             except Exception as e2:
-                logger.error(f"Telegram 发送消息失败: {e2}")
+                logger.error(f"Telegram send消息failed: {e2}")
 
     async def send_formatted(self, chat_id: str, content: str, format: str = "markdown") -> None:
-        """发送格式化消息"""
+        """sendformat化消息"""
         await self.send_message(chat_id, content)
 
     # ---- GroupMixin 实现 ----
@@ -249,11 +249,11 @@ class TelegramAdapter(BaseAdapter, OutboundMixin, GroupMixin, SecurityMixin):
     # ---- 消息标准化 ----
 
     def normalize_message(self, update) -> UnifiedMessage:
-        """将 Telegram Update 转换为统一消息格式"""
+        """将 Telegram Update 转换为统一消息format"""
         msg = update.message
         is_group = msg.chat.type in ("group", "supergroup") if msg.chat else False
 
-        # 提取文本内容（去掉 @bot 的部分）
+        # 提取文本内容（去掉 @bot 's部分）
         text = msg.text or msg.caption or ""
         if msg.text and self._bot_info:
             text = text.replace(f"@{self._bot_info.username}", "").strip()

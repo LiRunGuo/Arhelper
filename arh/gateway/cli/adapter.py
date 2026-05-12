@@ -1,14 +1,15 @@
 """
-CLI 交互适配器
+CLI interaction adapter
 
-提供命令行交互方式，作为最基础的消息通道。
-同时提供 ApprovalGate 的 CLI 实现：危险/非白名单命令在终端弹出 [y/N] 确认。
+Provides a command-line interaction method as the most basic message channel.
+Also provides the CLI implementation of ApprovalGate: dangerous/non-whitelist commands
+prompt [y/N] confirmation in the terminal.
 
-输入栈：
-- 优先用 prompt_toolkit（支持行编辑、命令历史、上下方向键、Ctrl+A/E/W/U）
-- 不可用时降级到 input()（兼容性兜底，无行编辑）
+Input stack:
+- Prefer prompt_toolkit (supports line editing, command history, up/down arrows, Ctrl+A/E/W/U)
+- Falls back to input() when unavailable (compatibility fallback, no line editing)
 
-参考 OpenHarness 的 InputSession 设计。
+References OpenHarness' InputSession design.
 """
 
 import asyncio
@@ -31,7 +32,7 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 
-# 历史文件位置（优先 ARH_HOME/.cli_history，回退 ~/.arh_cli_history）
+# History file location (prefer ARH_HOME/.cli_history, fallback ~/.arh_cli_history)
 try:
     from arh.core.paths import get_history_path
     _DEFAULT_HISTORY_PATH = str(get_history_path())
@@ -45,16 +46,16 @@ def _try_load_prompt_session(
     auto_suggest=None,
     multiline: bool = True,
 ):
-    """尝试构建 prompt_toolkit 的 PromptSession，失败返回 None
+    """Try to construct a prompt_toolkit PromptSession, return None on failure
 
     Args:
-        history_path: 命令历史文件
-        completer: CommandCompleter 实例（菜单补全）
-        auto_suggest: CommandAutoSuggest 实例（灰色 ghost text）
-        multiline: 是否启用多行模式
-            - True：Enter 直接提交；Alt+Enter / Esc+Enter / Ctrl+J 才换行
-              （Hermes/Claude Code/大多数 CLI 默认行为，符合直觉）
-            - False：纯单行模式（连换行都不允许）
+        history_path: Command history file
+        completer: CommandCompleter instance (menu completion)
+        auto_suggest: CommandAutoSuggest instance (gray ghost text)
+        multiline: Whether to enable multiline mode
+            - True: Enter submits directly; Alt+Enter / Esc+Enter / Ctrl+J inserts newline
+              (Hermes/Claude Code/most CLI default behavior, intuitive)
+            - False: Pure single-line mode (no newlines allowed)
     """
     try:
         from prompt_toolkit import PromptSession
@@ -70,33 +71,33 @@ def _try_load_prompt_session(
             "auto-suggestion": "fg:#888888 italic",
         })
 
-        # 默认 history-based AutoSuggest 兜底
+        # Default history-based AutoSuggest fallback
         history_suggest = AutoSuggestFromHistory()
         if auto_suggest is None:
             auto_suggest = history_suggest
 
-        # 智能 Enter 行为（多行模式 + 默认 Enter 提交）：
-        # - Enter            → 提交（符合直觉）
-        # - Alt+Enter        → 换行（多行模式）
-        # - Esc, Enter       → 换行（兼容 vim 用户）
-        # - Ctrl+J           → 换行（POSIX terminal 标准）
-        # - Ctrl+D 空行       → EOF 退出
+        # Smart Enter behavior (multiline mode + default Enter submits):
+        # - Enter            -> Submit (intuitive)
+        # - Alt+Enter        -> Newline (multiline mode)
+        # - Esc, Enter       -> Newline (compatible with vim users)
+        # - Ctrl+J           -> Newline (POSIX terminal standard)
+        # - Ctrl+D on empty  -> EOF exit
         kb = None
         if multiline:
             kb = KeyBindings()
 
             @kb.add("enter")
             def _enter(event):
-                """Enter 直接提交，无论多行模式与否"""
+                """Enter submits directly, regardless of multiline mode"""
                 event.current_buffer.validate_and_handle()
 
             @kb.add("escape", "enter")
             def _esc_enter(event):
-                """Esc+Enter 在多行模式下换行（兼容 vim 用户预期）"""
+                """Esc+Enter inserts newline in multiline mode (vim user expectation)"""
                 event.current_buffer.insert_text("\n")
 
-            # Alt+Enter 在大多数终端等价于 ESC+Enter，prompt_toolkit 自动识别
-            # Ctrl+J 是 LF (\n)，prompt_toolkit 默认会插入换行
+            # Alt+Enter is equivalent to ESC+Enter on most terminals, prompt_toolkit auto-detects
+            # Ctrl+J is LF (\n), prompt_toolkit inserts newline by default
 
             @kb.add("c-d")
             def _ctrl_d(event):
@@ -117,20 +118,20 @@ def _try_load_prompt_session(
         )
         return session
     except ImportError:
-        logger.warning("prompt_toolkit 未安装，CLI 输入将退化到裸 input()。建议: pip install prompt_toolkit")
+        logger.warning("prompt_toolkit not installed, CLI input will degrade to bare input(). Recommended: pip install prompt_toolkit")
         return None
     except Exception as e:
-        logger.warning(f"prompt_toolkit 初始化失败 ({e})，降级到 input()")
+        logger.warning(f"prompt_toolkit initialization failed ({e}), degrading to input()")
         return None
 
 
 class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMixin):
-    """命令行交互适配器
+    """Command-line interaction adapter
 
-    实现了 OutboundMixin 和 StreamingMixin，
-    支持 Markdown 格式输出和流式显示。
+    Implements OutboundMixin and StreamingMixin,
+    supports Markdown formatted output and streaming display.
 
-    审批支持：通过 cli_approval_callback() 让 ApprovalGate 在终端弹出确认。
+    Approval support: uses cli_approval_callback() to let ApprovalGate pop up a confirmation in the terminal.
     """
 
     channel_name = "cli"
@@ -144,21 +145,21 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
         )
 
     async def init(self) -> None:
-        logger.info("CLI 适配器初始化完成")
+        logger.info("CLI adapter initialized")
 
-        # 命令补全 provider（延迟绑定 —— gateway 在 register_stream_callback 时注入）
+        # Command completer provider (lazy binding -- gateway injects during register_stream_callback)
         self._command_provider = None  # Optional[Callable[[], Iterable[str]]]
         self._skill_provider = None    # Optional[Callable[[], Iterable[str]]]
 
-        # 行编辑/历史/补全 — 优先 prompt_toolkit
-        # 注意：PromptSession 在 start_listening 创建（此时 router 已就绪可拿命令列表）
+        # Line editing/history/completion -- prefer prompt_toolkit
+        # Note: PromptSession is created in start_listening (router is ready by then to get command list)
         self._prompt_session = None
 
-        # 每次 CLI 启动生成一个独立的 chat_id，避免历史 session 状态泄漏到新会话
-        # （旧实现写死 "cli_session" → session_id 永远是 cli:cli_user:cli_session
-        # → 跨次启动共享所有任务/对话/记忆 → 严重的"幻觉式假完成"诱因）
-        # 学 hermes-agent: timestamp + 6 char uuid（人可读 + 机器唯一）
-        # 支持 ARH_RESUME_SESSION 环境变量 / --resume CLI 参数显式恢复旧 session
+        # Generate a unique chat_id each CLI launch to prevent session state leaks across sessions
+        # (Old implementation hardcoded "cli_session" -> session_id always cli:cli_user:cli_session
+        # -> tasks/conversations/memories shared across launches -> severe "hallucination" trigger)
+        # Following hermes-agent: timestamp + 6 char uuid (human-readable + machine-unique)
+        # Supports ARH_RESUME_SESSION env var / --resume CLI arg for explicit session recovery
         import os as _os
         import uuid as _uuid
         from datetime import datetime as _dt
@@ -166,7 +167,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
         if resume:
             self._cli_chat_id = resume
             self._cli_resumed = True
-            logger.info(f"[CLI] 恢复旧会话 chat_id={resume}")
+            logger.info(f"[CLI] Resumed old session chat_id={resume}")
         else:
             self._cli_chat_id = (
                 _dt.now().strftime("%Y%m%d_%H%M%S")
@@ -174,33 +175,33 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                 + _uuid.uuid4().hex[:6]
             )
             self._cli_resumed = False
-            logger.info(f"[CLI] 新会话 chat_id={self._cli_chat_id}")
+            logger.info(f"[CLI] New session chat_id={self._cli_chat_id}")
 
-        # 初始化 Rich 渲染器
+        # Initialize Rich renderer
         try:
             from arh.ui.renderer import StreamRenderer
             from arh.ui.console import get_console
             self._stream_renderer = StreamRenderer(console=get_console(), show_llm_turns=True)
-            logger.info("CLI 输出已启用 Rich 渲染（Lobster 主题）")
+            logger.info("CLI output enabled with Rich rendering (Lobster theme)")
         except Exception as e:
             self._stream_renderer = None
-            logger.warning(f"Rich 渲染器初始化失败，将降级到纯 print: {e}")
+            logger.warning(f"Rich renderer initialization failed, degrading to plain print: {e}")
 
-        # 欢迎屏延迟到 start_listening() 启动时打印，避免与 gateway 启动日志交错
+        # Welcome screen is deferred to start_listening() to avoid interleaving with gateway startup logs
 
-        # 注意：不再订阅 event_bus.tool_call.* —— 已由 StreamRenderer 通过
-        # StreamEvent 统一渲染，避免一条工具调用被打印两次。
+        # Note: no longer subscribing to event_bus.tool_call.* -- StreamRenderer handles
+        # unified rendering via StreamEvent, preventing tool calls from being printed twice.
 
     def set_command_provider(self, provider) -> None:
-        """注入命令列表 provider（gateway 调用，用于自动补全）"""
+        """Inject command list provider (called by gateway, used for auto-completion)"""
         self._command_provider = provider
 
     def set_skill_provider(self, provider) -> None:
-        """注入 skill 列表 provider（用于补全 /<skill-name>）"""
+        """Inject skill list provider (used for completion of /<skill-name>)"""
         self._skill_provider = provider
 
     def _print_welcome(self) -> None:
-        """打印美观的欢迎屏（参考 hermes-agent 启动屏：Logo + Tools + Skills + 配置）"""
+        """Print a beautiful welcome screen (ref: hermes-agent startup: Logo + Tools + Skills + config)"""
         try:
             from arh.ui.console import get_console
             from arh.ui.icons import ICON
@@ -226,10 +227,10 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             logo.append(" ██║  ██║██║  ██║██║  ██║\n", style=f"bold {COLORS['primary_dim']}")
             logo.append(" ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝", style=f"bold {COLORS['primary_dim']}")
 
-            # -- 2) 当前配置信息（logo 右侧） --
-            # 用真实 chat_id（即 init() 里生成的 timestamp+uuid），
-            # 不要用 datetime.now() 假数据 —— 否则用户看到的 Session 标签
-            # 跟 task_store / conversation 实际记录的 session_id 完全脱钩。
+            # -- 2) Current config info (right of logo) --
+            # Use the real chat_id (i.e., timestamp+uuid generated in init()),
+            # not fake datetime.now() data -- otherwise the Session label the user sees
+            # is completely decoupled from the actual session_id recorded by task_store / conversation.
             sess_id = getattr(self, "_cli_chat_id", "?")
             if getattr(self, "_cli_resumed", False):
                 sess_label = f"{sess_id} (resumed)"
@@ -243,14 +244,14 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             info.append(f"   {cfg.llm.provider}\n\n", style=COLORS["muted"])
             cwd_short = os.getcwd()
             if len(cwd_short) > 50:
-                cwd_short = "…" + cwd_short[-49:]
-            info.append(f"   📂 {cwd_short}\n", style=COLORS["dim"])
-            info.append(f"   🔖 Session: {sess_label}", style=COLORS["dim"])
+                cwd_short = chr(8230) + cwd_short[-49:]
+            info.append(f"   {chr(128194)} {cwd_short}\n", style=COLORS["dim"])
+            info.append(f"   {chr(128279)} Session: {sess_label}", style=COLORS["dim"])
 
-            # -- 3) Tools 清单（按注册表） --
+            # -- 3) Tools list (from registry) --
             try:
                 from arh.tools.registry import tool_registry
-                # 确保已 auto_discover
+                # Ensure auto_discover has run
                 if not tool_registry.list_tools():
                     tool_registry.auto_discover()
                 tool_names = sorted(tool_registry.list_tools())
@@ -259,7 +260,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
 
             tools_text = Text()
             tools_text.append("Available Tools\n", style=f"bold {COLORS['text_bright']}")
-            # 分行显示，每行 3-4 个
+            # Display in rows, 3-4 per row
             if tool_names:
                 chunks = []
                 for i in range(0, len(tool_names), 3):
@@ -270,7 +271,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                 if remaining > 0:
                     tools_text.append(f"  (... {remaining} more tools)\n", style=COLORS["dim"])
 
-            # -- 4) Skills 清单（按 name 分组或全列出） --
+            # -- 4) Skills list (grouped or full list) --
             try:
                 from arh.skills.loader import skill_loader
                 skill_names = sorted(skill_loader.list_skills())
@@ -279,7 +280,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
 
             skills_text = Text()
             skills_text.append("\nAvailable Skills\n", style=f"bold {COLORS['text_bright']}")
-            # 按类别简单分组
+            # Simple grouping by category
             categories = {
                 "research": ["arxiv", "topic_research", "trend_analysis",
                              "paper_deep_dive", "daily_digest"],
@@ -287,63 +288,63 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                              "test_driven_development", "github_code_review",
                              "codebase_inspection"],
                 "documents": ["ocr_documents"],
-                "learned 🧠": [],
+                "learned": [],
             }
-            # 判断每个 skill 归入哪个分类 + learned
+            # Determine each skill's category + learned
             for name in skill_names:
                 skill = skill_loader.get(name)
                 if skill and "learned" in (getattr(skill, "file_path", "") or ""):
-                    categories["learned 🧠"].append(name)
+                    categories["learned"].append(name)
 
             for cat, items in categories.items():
                 items_in = [n for n in items if n in skill_names or "learned" in cat]
                 if not items_in:
                     continue
-                # 类别标题独占一行；每个 skill 缩进对齐独占一行，避免长行
-                # 在窄终端被自动折断到 Panel 之外（welcome 截图问题）。
+                # Category title on its own line; each skill indented on its own line
+                # to prevent long lines from being truncated outside the Panel on narrow terminals.
                 skills_text.append(f"  {cat}\n", style=COLORS["info"])
-                # 同类最多展示 8 个，超出折叠 (+N)
+                # Show at most 8 per category, fold the rest (+N)
                 shown = items_in[:8]
                 for n in shown:
-                    skills_text.append(f"    • {n}\n", style=COLORS["muted"])
+                    skills_text.append(f"    - {n}\n", style=COLORS["muted"])
                 if len(items_in) > len(shown):
                     skills_text.append(
-                        f"    +{len(items_in) - len(shown)} more…\n",
+                        f"    +{len(items_in) - len(shown)} more...\n",
                         style=COLORS["dim"],
                     )
 
-            # -- 5) Tips 随机一句 --
+            # -- 5) Random tip --
             tips = [
-                "按 `/arxiv <关键词>` 直接搜论文",
-                "按 `/help` 看所有命令",
-                "按 `/mode plan` 进入 Plan 模式（写入工具会被拦截）",
-                "按 `a` 让同类 exec 命令永久免审批",
-                "按 `Alt+Enter` 输入换行（多行 prompt）",
-                "任务完成后会自动提炼 skill 到 arh/skills/learned/",
-                "按 `/usage` 查看本会话成本",
-                "按 `/queue <prompt>` 排队下一轮",
+                "Type `/arxiv <keywords>` to search papers directly",
+                "Type `/help` to see all commands",
+                "Type `/mode plan` to enter Plan mode (write tools will be blocked)",
+                "Type `a` to permanently approve similar exec commands",
+                "Type `Alt+Enter` to insert a newline (multiline prompt)",
+                "Skills are auto-extracted to arh/skills/learned/ upon task completion",
+                "Type `/usage` to view session cost",
+                "Type `/queue <prompt>` to queue the next round",
             ]
             tip_text = Text()
-            tip_text.append("\n✦ ", style=COLORS["primary"])
+            tip_text.append("\n", style=COLORS["primary"])
             tip_text.append("Tip: ", style=f"bold {COLORS['text_bright']}")
             tip_text.append(random.choice(tips), style=COLORS["muted"])
 
-            # -- 6) 统计行 --
+            # -- 6) Stats line --
             stat = Text()
             stat.append("\n")
             stat.append(f"{len(tool_names)} tools", style=COLORS["info"])
-            stat.append(" · ", style=COLORS["dim"])
+            stat.append(" . ", style=COLORS["dim"])
             stat.append(f"{len(skill_names)} skills", style=COLORS["info"])
-            stat.append(" · ", style=COLORS["dim"])
+            stat.append(" . ", style=COLORS["dim"])
             stat.append("/help ", style=COLORS["primary"])
             stat.append("for commands", style=COLORS["dim"])
 
-            # -- 7) 组装 Panel --
-            # 左：logo + info，右：tools + skills
+            # -- 7) Assemble Panel --
+            # Left: logo + info, Right: tools + skills
             left = Text.assemble(logo, info)
             right = Text.assemble(tools_text, skills_text)
 
-            # 用 Table 实现二栏；右列 overflow=fold 防止长行被截到 Panel 外
+            # Use Table for 2-column layout; right column overflow=fold to prevent long lines from being cut outside Panel
             tbl = Table.grid(padding=(0, 2), expand=True)
             tbl.add_column(width=34, no_wrap=False, overflow="fold")
             tbl.add_column(no_wrap=False, overflow="fold", ratio=1)
@@ -351,7 +352,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
 
             import importlib
             try:
-                arh_version = importlib.import_module("arh").__version__  # 若有
+                arh_version = importlib.import_module("arh").__version__
             except Exception:
                 arh_version = "0.1.0"
 
@@ -359,15 +360,15 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                 Group(tbl, stat),
                 border_style=COLORS['primary'],
                 padding=(0, 1),
-                title=f"[{COLORS['primary']}]ARH v{arh_version} · AI Research Helper[/]",
+                title=f"[{COLORS['primary']}]ARH v{arh_version} . AI Research Helper[/]",
                 title_align="center",
             ))
             c.print(tip_text)
         except Exception as e:
-            logger.debug(f"欢迎屏渲染失败: {e}")
+            logger.debug(f"Welcome screen rendering failed: {e}")
 
     def _print_status_line(self) -> None:
-        """打印一行简短的就绪状态（模仿 claude-code：Model · Provider · Ready）"""
+        """Print a brief ready-status line (mimics claude-code: Model . Provider . Ready)"""
         try:
             from arh.ui.console import get_console
             from arh.ui.icons import ICON
@@ -379,7 +380,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             model = getattr(cfg.llm, "model", "") or "-"
             provider = getattr(cfg.llm, "provider", "") or "-"
 
-            # 读取 provider 健康状态
+            # Read provider health status
             status_icon = ICON.OK
             status_style = COLORS["success"]
             try:
@@ -394,25 +395,25 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             line = Text()
             line.append(f" {status_icon} ", style=status_style)
             line.append("Ready", style=f"bold {COLORS['success']}")
-            line.append("  ·  ", style=COLORS["dim"])
+            line.append("  .  ", style=COLORS["dim"])
             line.append(provider, style=COLORS["info"])
-            line.append("  ·  ", style=COLORS["dim"])
+            line.append("  .  ", style=COLORS["dim"])
             line.append(model, style=COLORS["muted"])
-            line.append("  ·  ", style=COLORS["dim"])
-            line.append("日志→ logs/arh.log", style=COLORS["dim"])
+            line.append("  .  ", style=COLORS["dim"])
+            line.append("logs: logs/arh.log", style=COLORS["dim"])
 
             c = get_console()
             c.print(line)
             c.print()
         except Exception as e:
-            logger.debug(f"状态行渲染失败: {e}")
+            logger.debug(f"Status line rendering failed: {e}")
 
     async def render_stream_event(self, event) -> None:
-        """渲染 StreamEvent 到终端
+        """Render a StreamEvent to the terminal
 
-        优先使用 Rich 渲染器（美观、主题化），不可用时降级到 print。
-        单个 event 渲染失败时不中断整个 stream —— 这样一个事件出错
-        不会导致后续所有事件都丢。
+        Prefer Rich renderer (beautiful, themed); fall back to print when unavailable.
+        A single event rendering failure does not interrupt the entire stream --
+        so one event error won't cause all subsequent events to be lost.
         """
         try:
             if getattr(self, "_stream_renderer", None) is not None:
@@ -420,25 +421,25 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             else:
                 await self._fallback_render(event)
         except Exception as e:
-            # 不让单个 event 的渲染错误打断整个 stream。
-            # 注意：warning 会被控制台 handler 放行（默认级别 WARNING），
-            # 所以这里只给一句简短摘要；完整 traceback 用 debug 级别
-            # 仅写入 logs/arh.log（FileHandler），避免 traceback 直接刷到用户屏幕。
+            # Don't let a single event's render error break the entire stream.
+            # Note: warning is delivered by the console handler (default level WARNING),
+            # so only a brief summary is given here; full traceback goes to debug level,
+            # writing only to logs/arh.log (FileHandler) to avoid spamming the user's screen.
             logger.warning(
-                f"渲染事件 {type(event).__name__} 失败（不影响后续）: {e}"
+                f"Rendering event {type(event).__name__} failed (does not affect subsequent events): {e}"
             )
             logger.debug(
-                f"渲染事件 {type(event).__name__} 失败 traceback：",
+                f"Rendering event {type(event).__name__} failed traceback:",
                 exc_info=True,
             )
-            # 尝试 fallback
+            # Try fallback
             try:
                 await self._fallback_render(event)
             except Exception:
                 pass
 
     async def _fallback_render(self, event) -> None:
-        """降级渲染（不依赖 Rich）"""
+        """Degraded rendering (does not depend on Rich)"""
         from arh.core.stream_events import (
             StreamStart, StreamEnd, TextComplete, TextDelta,
             LLMCallStart, LLMCallEnd,
@@ -448,48 +449,48 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             TurnStart, TurnEnd, AbortEvent, ErrorEvent,
         )
         if isinstance(event, StreamStart):
-            print(f"\n┌─ ARH 处理: {event.user_query[:60]}", flush=True)
+            print(f"\n{chr(9484)}{chr(9472)} ARH processing: {event.user_query[:60]}", flush=True)
         elif isinstance(event, TurnStart):
-            print(f"│ ─── Turn {event.turn} ───", flush=True)
+            print(f"| {chr(8212)}{chr(8212)}{chr(8212)} Turn {event.turn} {chr(8212)}{chr(8212)}{chr(8212)}", flush=True)
         elif isinstance(event, LLMCallStart):
-            print(f"│ ⏺ LLM 思考中... (model={event.model}, msgs={event.message_count})", flush=True)
+            print(f"| {chr(9207)} LLM thinking... (model={event.model}, msgs={event.message_count})", flush=True)
         elif isinstance(event, LLMCallEnd):
-            note = "→ 调用工具" if event.has_tool_calls else "→ 文本回复"
-            print(f"│ ⏹ LLM 完成 ({event.duration_ms}ms, {event.tokens} tokens) {note}", flush=True)
+            note = "-> calling tools" if event.has_tool_calls else "-> text response"
+            print(f"| {chr(9209)} LLM done ({event.duration_ms}ms, {event.tokens} tokens) {note}", flush=True)
         elif isinstance(event, ToolCallStart):
             args_str = self._summarize_args(event.args)
-            print(f"│   🔧 [{event.tool_name}] {args_str}", flush=True)
+            print(f"|   {chr(128295)} [{event.tool_name}] {args_str}", flush=True)
         elif isinstance(event, ToolCallProgress):
-            print(f"│      ⏳ {event.chunk[:80]}", flush=True)
+            print(f"|      {chr(9203)} {event.chunk[:80]}", flush=True)
         elif isinstance(event, ToolCallComplete):
-            print(f"│   ✅ [{event.tool_name}] done ({event.duration_ms}ms)", flush=True)
+            print(f"|   {chr(10004)} [{event.tool_name}] done ({event.duration_ms}ms)", flush=True)
         elif isinstance(event, ToolCallError):
-            print(f"│   ❌ [{event.tool_name}] failed [{event.error_category or '?'}]: {event.error[:80]}", flush=True)
+            print(f"|   {chr(10008)} [{event.tool_name}] failed [{event.error_category or '?'}]: {event.error[:80]}", flush=True)
         elif isinstance(event, PlanModeEnter):
-            print(f"│ 📋 进入 Plan 模式: {event.reason}", flush=True)
+            print(f"| {chr(128203)} Entering Plan mode: {event.reason}", flush=True)
         elif isinstance(event, PlanModeExit):
-            print(f"│ ▶️  退出 Plan，开始执行: {event.plan_summary[:100]}", flush=True)
+            print(f"| {chr(9654)} Exiting Plan, executing: {event.plan_summary[:100]}", flush=True)
         elif isinstance(event, PlanGateBlocked):
-            print(f"│ 🚫 工具 [{event.tool_name}] 被 Plan 拦截: {event.reason}", flush=True)
+            print(f"| {chr(128683)} Tool [{event.tool_name}] blocked by Plan: {event.reason}", flush=True)
         elif isinstance(event, MemoryRecall):
             n = len(event.recalled_memories)
-            print(f"│ 🧠 召回 {n} 条记忆: {event.query[:50]}", flush=True)
+            print(f"| {chr(129504)} Recalled {n} memories: {event.query[:50]}", flush=True)
         elif isinstance(event, Compaction):
-            print(f"│ 📦 上下文压缩: {event.tokens_before} → {event.tokens_after} tokens", flush=True)
+            print(f"| {chr(128230)} Context compressed: {event.tokens_before} -> {event.tokens_after} tokens", flush=True)
         elif isinstance(event, TextComplete) and event.is_final:
-            print(f"│\n└─ 最终回复:\n\n{event.text}\n", flush=True)
+            print(f"|\n{chr(9492)}{chr(9472)} Final response:\n\n{event.text}\n", flush=True)
         elif isinstance(event, TextComplete) and getattr(event, "is_amendment", False):
-            # 补充内容（artifact 摘要等）—— 不要重复整段 reply
+            # Supplementary content (artifact summaries, etc.) -- don't repeat entire reply
             body = (event.text or "").strip()
             if body:
-                print(f"\n── 补充 ──\n{body}\n", flush=True)
+                print(f"\n-- Supplement --\n{body}\n", flush=True)
         elif isinstance(event, AbortEvent):
-            print(f"│ ⛔ 已中止: {event.reason}", flush=True)
+            print(f"| {chr(9947)} Aborted: {event.reason}", flush=True)
         elif isinstance(event, ErrorEvent):
-            print(f"│ 🛑 错误 [{event.stage}]: {event.message}", flush=True)
+            print(f"| {chr(128721)} Error [{event.stage}]: {event.message}", flush=True)
         elif isinstance(event, StreamEnd):
-            status = "✓" if event.success else "✗"
-            print(f"   {status} 共 {event.total_turns} 轮 / {event.total_tool_calls} 次工具 / {event.total_tokens} tokens\n", flush=True)
+            status = chr(10003) if event.success else chr(10007)
+            print(f"   {status} {event.total_turns} turns / {event.total_tool_calls} tools / {event.total_tokens} tokens\n", flush=True)
         elif isinstance(event, TurnEnd):
             pass
 
@@ -505,7 +506,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
         return f"{first_key}={str(args[first_key])[:40]!r}"
 
     async def _on_tool_start(self, data: dict) -> None:
-        """工具调用开始时打印一行提示（兼容路径，event_bus 触发）"""
+        """Print a hint line when tool call starts (compatibility path, triggered by event_bus)"""
         name = data.get("name", "?")
         summary = data.get("summary", "") or ""
         args = data.get("args", {}) or {}
@@ -515,7 +516,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                 v = str(args[k])
                 arg_hint = f" {k}={v[:60]!r}" + ("..." if len(v) > 60 else "")
                 break
-        print(f"  ⚙ [{name}]{arg_hint}  ({summary})", flush=True)
+        print(f"  {chr(9881)} [{name}]{arg_hint}  ({summary})", flush=True)
 
     async def _on_tool_end(self, data: dict) -> None:
         name = data.get("name", "?")
@@ -523,21 +524,21 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
         if is_error:
             cat = data.get("error_category", "")
             preview = data.get("output_preview", "")[:80]
-            print(f"  ✗ [{name}] failed [{cat}]: {preview}", flush=True)
+            print(f"  {chr(10007)} [{name}] failed [{cat}]: {preview}", flush=True)
         else:
             preview = data.get("output_preview", "")[:80].replace("\n", " ")
-            print(f"  ✓ [{name}] done. {preview}", flush=True)
+            print(f"  {chr(10003)} [{name}] done. {preview}", flush=True)
 
     async def start_listening(self) -> None:
-        """从标准输入读取消息
+        """Read messages from stdin
 
-        优先使用 prompt_toolkit（行编辑/历史/上下键 + 命令补全 + 多行），失败时降级到 input()
+        Prefer prompt_toolkit (line editing/history/arrow keys + command completion + multiline), fallback to input() on failure
         """
         self._running = True
         self._status = AdapterStatus.RUNNING
-        logger.info("CLI 适配器开始监听")
+        logger.info("CLI adapter started listening")
 
-        # 现在 router 已就绪，构造命令补全器并初始化 PromptSession
+        # Router is now ready; construct command completer and initialize PromptSession
         completer = None
         auto_suggest = None
         try:
@@ -551,7 +552,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                     commands_provider=self._command_provider,
                 )
         except Exception as e:
-            logger.debug(f"补全器构造失败（不影响输入）: {e}")
+            logger.debug(f"Completer construction failed (does not affect input): {e}")
 
         self._prompt_session = _try_load_prompt_session(
             completer=completer,
@@ -559,15 +560,15 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             multiline=True,
         )
         if self._prompt_session is not None:
-            logger.info("CLI 输入已启用 prompt_toolkit（多行 + 补全 + 历史）")
+            logger.info("CLI input enabled with prompt_toolkit (multiline + completion + history)")
         else:
-            logger.info("CLI 输入回退到裸 input()（无行编辑）")
+            logger.info("CLI input falling back to bare input() (no line editing)")
 
-        # 启动完成，打印欢迎屏（此时所有初始化日志已经结束）
+        # Startup complete, print welcome screen (all init logs are done)
         self._print_welcome()
-        # 异步等待第一次 provider 健康检查结果（最多 2s），用于显示状态行
+        # Async wait for first provider health check result (max 2s) to show status line
         try:
-            await asyncio.sleep(0.5)  # 给 probe_all 一点时间
+            await asyncio.sleep(0.5)  # Give probe_all some time
             self._print_status_line()
         except Exception:
             pass
@@ -575,18 +576,18 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
         loop = asyncio.get_event_loop()
         while self._running:
             try:
-                # 优先 prompt_toolkit
+                # Prefer prompt_toolkit
                 if self._prompt_session is not None:
                     line = await self._prompt_session.prompt_async("ARH> ")
                     line = (line or "").strip()
                 else:
-                    # 降级路径：bare input
+                    # Degradation path: bare input
                     line = await loop.run_in_executor(None, lambda: input("ARH> ").strip())
 
                 if not line:
                     continue
                 if line in ("/quit", "/exit"):
-                    logger.info("退出 CLI 模式")
+                    logger.info("Exiting CLI mode")
                     await self._reflect_session_on_quit()
                     self._running = False
                     break
@@ -600,16 +601,16 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                     "timestamp": loop.time(),
                 })
 
-                # 优先使用流式回调
+                # Prefer streaming callback
                 if self.stream_callback is not None:
                     try:
                         async for ev in self.stream_callback(message):
                             await self.render_stream_event(ev)
                     except Exception as e:
-                        logger.error(f"流式处理异常: {e}", exc_info=True)
-                        print(f"\n❌ 处理异常: {e}\n")
+                        logger.error(f"Stream processing exception: {e}", exc_info=True)
+                        print(f"\n{chr(10060)} Processing exception: {e}\n")
 
-                    # 消费 /queue 队列：把排队消息依次自动发起 dispatch
+                    # Consume /queue: auto-dispatch queued messages sequentially
                     await self._drain_queue()
                 elif self.message_callback:
                     reply = await self.message_callback(message)
@@ -622,10 +623,10 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                 break
 
     async def _reflect_session_on_quit(self) -> None:
-        """用户退出 CLI 时做 L2 反思（生成 session 总结）
+        """Perform L2 reflection (generate session summary) when user exits CLI
 
-        只有当本会话至少有一次有效对话时才触发。
-        这个操作可能需要 3-10s 等待 LLM，所以会显示进度提示。
+        Only triggers when the current session had at least one valid conversation.
+        This operation may take 3-10s waiting for LLM, so a progress indicator is shown.
         """
         last_session = getattr(self, "_last_session", None)
         if last_session is None:
@@ -634,11 +635,11 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             from arh.runtime.current import get_current_runtime
             runtime = get_current_runtime()
             if runtime is None:
-                # 没有运行时上下文（正常情况下不该发生）
-                # 尝试从全局拿
+                # No runtime context (should not happen under normal circumstances)
+                # Try to get from global scope
                 from arh.runtime.session_reflector import get_reflector
                 reflector = get_reflector()
-                # 无 provider 模式：只记录 stats，不生成摘要
+                # No-provider mode: only record stats, no summary generation
                 await reflector.on_session_end(
                     session_id=last_session.session_id,
                     user_id=getattr(last_session, "user_id", "_default"),
@@ -648,23 +649,23 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                 )
                 return
 
-            print("\n📝 正在总结本次会话（将保存到 data/memory/sessions/，下次对话可延续）...", flush=True)
+            print(f"\n{chr(128221)} Summarizing this session (will save to data/memory/sessions/, available for continuation on next conversation)...", flush=True)
             summary = await runtime.reflect_and_close_session(last_session)
             if summary and summary.raw_markdown:
-                # 简短反馈
+                # Brief feedback
                 if summary.has_unfinished_work:
-                    print(f"   ✓ 已记下 {len(summary.remaining)} 条未完成工作，下次会提醒你", flush=True)
+                    print(f"   {chr(10003)} Recorded {len(summary.remaining)} unfinished items, will remind you next time", flush=True)
                 else:
-                    print("   ✓ 会话摘要已保存", flush=True)
+                    print(f"   {chr(10003)} Session summary saved", flush=True)
         except Exception as e:
-            logger.debug(f"_reflect_session_on_quit 失败（忽略）: {e}")
+            logger.debug(f"_reflect_session_on_quit failed (ignoring): {e}")
 
     async def stop_listening(self) -> None:
         self._running = False
-        logger.info("CLI 适配器已停止监听")
+        logger.info("CLI adapter stopped listening")
 
     async def _drain_queue(self) -> None:
-        """消费 /queue 队列：每条排队 prompt 当作新一轮 dispatch 自动发起"""
+        """Consume /queue: each queued prompt is automatically dispatched as a new round"""
         try:
             from arh.runtime.interaction_buffer import pop_queued
         except ImportError:
@@ -677,7 +678,7 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             queued = pop_queued(last_session.session_id)
             if queued is None:
                 break
-            print(f"\n📬 自动消费排队消息：{queued[:80]}...", flush=True)
+            print(f"\n{chr(128459)} Auto-consuming queued message: {queued[:80]}...", flush=True)
             msg = self.normalize_message({
                 "user_id": "cli_user",
                 "chat_id": self._cli_chat_id,
@@ -691,14 +692,14 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                     async for ev in self.stream_callback(msg):
                         await self.render_stream_event(ev)
                 except Exception as e:
-                    logger.error(f"queue dispatch 异常: {e}", exc_info=True)
+                    logger.error(f"queue dispatch exception: {e}", exc_info=True)
                     break
 
     async def send_message(self, chat_id: str, content: str, **kwargs) -> None:
         print(f"\n{content}\n")
 
     async def send_formatted(self, chat_id: str, content: str, format: str = "markdown") -> None:
-        """CLI 直接输出（终端支持 Markdown 渲染由 rich 等处理）"""
+        """CLI direct output (terminal supports Markdown rendering via rich, etc.)"""
         print(f"\n{content}\n")
 
     async def send_streaming_start(self, chat_id: str) -> str:
@@ -712,17 +713,17 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
         print("\n")
 
 
-# ---- ApprovalGate 的 CLI 实现 ----
+# ---- ApprovalGate CLI implementation ----
 
 async def cli_approval_callback(req):
-    """终端交互式审批回调（3 选项版）
+    """Terminal interactive approval callback (3-option version)
 
-    返回值：ApprovalDecision 枚举之一
-    - ALLOW_ONCE:   本次允许
-    - ALLOW_ALWAYS: 允许并加入规则（同类命令后续不再询问）
-    - DENY:         拒绝
+    Returns: One of the ApprovalDecision enums
+    - ALLOW_ONCE:   Allow this time only
+    - ALLOW_ALWAYS: Allow and add rule (subsequent identical commands won't ask)
+    - DENY:         Deny
 
-    用法（在 ARHApp.init 中注册）：
+    Usage (register in ARHApp.init):
         from arh.gateway.cli.adapter import cli_approval_callback
         from arh.runtime import approval_gate
         approval_gate.set_approval_callback(cli_approval_callback)
@@ -731,28 +732,28 @@ async def cli_approval_callback(req):
 
     loop = asyncio.get_event_loop()
 
-    border = "─" * 60
+    border = chr(9472) * 60
     print()
-    print(f"┌{border}")
-    print(f"│ [审批请求] operation={req.operation}  risk={req.risk_level}")
-    print(f"│ {req.description}")
+    print(f"{chr(9484)}{border}")
+    print(f"| [Approval Request] operation={req.operation}  risk={req.risk_level}")
+    print(f"| {req.description}")
     if req.payload:
         for k, v in req.payload.items():
             sval = str(v)
             if len(sval) > 200:
                 sval = sval[:200] + "..."
-            print(f"│   {k}: {sval}")
-    print(f"└{border}")
+            print(f"|   {k}: {sval}")
+    print(f"{chr(9492)}{border}")
 
-    # 构造选项提示
+    # Build option prompt
     allow_always_supported = getattr(req, "allow_always_supported", True)
     if allow_always_supported:
-        hint = "[y] 允许一次   [a] 允许并记住同类   [n] 拒绝："
+        hint = "[y] Allow once   [a] Allow and remember similar   [n] Deny: "
     else:
-        hint = "[y] 允许   [n] 拒绝："
+        hint = "[y] Allow   [n] Deny: "
 
     try:
-        # 优先用 prompt_toolkit（支持 Backspace/方向键）
+        # Prefer prompt_toolkit (supports Backspace/arrow keys)
         try:
             from prompt_toolkit import PromptSession
             session = PromptSession()
@@ -763,45 +764,45 @@ async def cli_approval_callback(req):
                 None, lambda: input(hint).strip().lower()
             )
     except (EOFError, KeyboardInterrupt):
-        print("(已取消)")
+        print("(Cancelled)")
         return ApprovalDecision.DENY
 
     if ans in ("a", "always"):
-        print("  → 已允许（并加入规则，同类命令后续不再询问）")
+        print("  -> Allowed (and added to rules, similar commands won't ask again)")
         return ApprovalDecision.ALLOW_ALWAYS
     if ans in ("y", "yes"):
-        print("  → 已允许（仅本次）")
+        print("  -> Allowed (this time only)")
         return ApprovalDecision.ALLOW_ONCE
-    print("  → 已拒绝")
+    print("  -> Denied")
     return ApprovalDecision.DENY
 
 
 async def cli_skill_approval_callback(extracted_skill) -> bool:
-    """终端交互式 Skill 提取审批回调
+    """Terminal interactive Skill extraction approval callback
 
-    在 CLI 中弹出确认提示，让用户决定是否保存自动提取的 Skill。
+    Pops up a confirmation prompt in CLI asking the user whether to save the auto-extracted Skill.
 
     Args:
-        extracted_skill: ExtractedSkill 实例
+        extracted_skill: ExtractedSkill instance
 
     Returns:
-        True=用户确认保存，False=拒绝
+        True=user confirmed save, False=rejected
     """
     loop = asyncio.get_event_loop()
 
-    border = "─" * 60
+    border = chr(9472) * 60
     print()
-    print(f"┌{border}")
-    print(f"│ [Skill 提取建议]")
-    print(f"│ 名称: {extracted_skill.name}")
-    desc = extracted_skill.description or "(无描述)"
+    print(f"{chr(9484)}{border}")
+    print(f"| [Skill Extraction Suggestion]")
+    print(f"| Name: {extracted_skill.name}")
+    desc = extracted_skill.description or "(no description)"
     if len(desc) > 100:
         desc = desc[:100] + "..."
-    print(f"│ 描述: {desc}")
-    print(f"│ 这个任务看起来可以复用，是否保存为 Skill？")
-    print(f"└{border}")
+    print(f"| Description: {desc}")
+    print(f"| This task looks reusable. Save as a Skill?")
+    print(f"{chr(9492)}{border}")
 
-    hint = "[y] 保存   [n] 跳过："
+    hint = "[y] Save   [n] Skip: "
 
     try:
         try:
@@ -814,12 +815,11 @@ async def cli_skill_approval_callback(extracted_skill) -> bool:
                 None, lambda: input(hint).strip().lower()
             )
     except (EOFError, KeyboardInterrupt):
-        print("(已跳过)")
+        print("(Skipped)")
         return False
 
     if ans in ("y", "yes"):
-        print(f"  → 已保存 skill '{extracted_skill.name}'")
+        print(f"  -> Saved skill '{extracted_skill.name}'")
         return True
-    print("  → 已跳过")
+    print("  -> Skipped")
     return False
-

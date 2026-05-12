@@ -1,7 +1,7 @@
 """
-查找论文代码实现与基准测试工具
+find论文代码实现with基准测试tool
 
-使用 PapersWithCode API 查找论文的开源代码实现和基准测试结果。
+使用 PapersWithCode API find论文's开源代码实现and基准测试结果。
 """
 
 from typing import Any, Dict
@@ -12,9 +12,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "查找论文的开源代码实现和基准测试结果。"
-    "输入论文 ID 或标题，返回相关的 GitHub 仓库、星标数、框架以及基准测试排名。"
-    "当用户想知道「这篇论文有开源代码吗」「某个任务的 SOTA 是什么」时使用此工具。"
+    "find论文's开源代码实现and基准测试结果。"
+    "input论文 ID ortitle，return相关's GitHub 仓库、星标数、框架以及基准测试排名。"
+    "when用户想知道「这篇论文有开源代码吗」「某个task's SOTA is什么」时使用此tool。"
 )
 
 
@@ -35,16 +35,16 @@ class FindCodeTool(BaseTool):
             "properties": {
                 "paper_id": {
                     "type": "string",
-                    "description": "论文标识符，支持 Arxiv ID (如 2106.14840v1)、DOI 或论文标题",
+                    "description": "论文标识符，support Arxiv ID (如 2106.14840v1)、DOI or论文title",
                 },
                 "type": {
                     "type": "string",
-                    "description": "查询类型: code(仅代码), benchmark(仅基准测试), both(两者，默认)",
+                    "description": "查询class型: code(仅代码), benchmark(仅基准测试), both(两者，默认)",
                     "enum": ["code", "benchmark", "both"],
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "返回结果数量，默认5",
+                    "description": "return结果count，默认5",
                 },
             },
             "required": ["paper_id"],
@@ -54,7 +54,7 @@ class FindCodeTool(BaseTool):
         return 45.0
 
     def get_display_summary(self) -> str:
-        return "查找论文代码和基准测试"
+        return "find论文代码and基准测试"
 
     def is_read_only(self) -> bool:
         return True
@@ -68,18 +68,18 @@ class FindCodeTool(BaseTool):
             from arh.research.pwc_client import get_pwc_client
             pwc = get_pwc_client()
         except ImportError:
-            return ToolResult.internal_error("httpx 未安装，PapersWithCode 客户端不可用")
+            return ToolResult.internal_error("httpx 未安装，PapersWithCode 客户端not可用")
 
-        # PWC API 的 paper_id 不是 Arxiv ID，而是内部 slug，
-        # 所以直接用 arxiv ID 调 get_paper 会 404。策略：先搜索再获取。
+        # PWC API 's paper_id notis Arxiv ID，而is内部 slug，
+        # 所以直接用 arxiv ID 调 get_paper 会 404。策略：先search再get。
         paper = None
         code_results = []
         benchmark_results = []
 
-        # 从 Arxiv ID 提取标题关键词用于搜索
+        # from Arxiv ID 提取title关key词用于search
         import re
         search_query = paper_id
-        # 如果是纯 arxiv ID，通过 S2 获取标题后再搜 PWC
+        # ifis纯 arxiv ID，通ed S2 gettitle后再搜 PWC
         if re.match(r'\d{4}\.\d{4,5}(?:v\d+)?$', paper_id.strip()):
             try:
                 from arh.research.s2_client import get_s2_client
@@ -90,37 +90,37 @@ class FindCodeTool(BaseTool):
             except Exception:
                 pass
 
-        # 搜索论文（PWC 使用标题搜索，不是 ID）
+        # search论文（PWC 使用titlesearch，notis ID）
         try:
             search_results = await pwc.search(query=search_query, limit=1)
             if search_results:
                 paper = search_results[0]
         except Exception as e:
-            logger.debug(f"PWC 搜索失败: {e}")
+            logger.debug(f"PWC searchfailed: {e}")
 
         if not paper:
-            return ToolResult.ok(f"未找到论文「{paper_id}」的相关代码或基准测试。")
+            return ToolResult.ok(f"未找to论文「{paper_id}」's相关代码or基准测试。")
 
         actual_id = paper.get("paper_id", "")
         paper_title = paper.get("title", paper_id)
 
-        # 获取代码仓库
+        # get代码仓库
         if query_type in ("code", "both") and actual_id:
             try:
                 code_results = await pwc.get_paper_code(actual_id)
                 code_results = code_results[:limit]
             except Exception as e:
-                logger.debug(f"获取代码仓库失败: {e}")
+                logger.debug(f"get代码仓库failed: {e}")
 
-        # 获取基准测试
+        # get基准测试
         if query_type in ("benchmark", "both") and actual_id:
             try:
                 benchmark_results = await pwc.get_paper_benchmarks(actual_id)
                 benchmark_results = benchmark_results[:limit]
             except Exception as e:
-                logger.debug(f"获取基准测试失败: {e}")
+                logger.debug(f"get基准测试failed: {e}")
 
-        # 格式化结果
+        # format化结果
         formatted_code = []
         for i, repo in enumerate(code_results, 1):
             formatted_code.append({
@@ -145,7 +145,7 @@ class FindCodeTool(BaseTool):
 
         if not formatted_code and not formatted_benchmarks:
             return ToolResult.ok(
-                f"论文「{paper_title}」暂无开源代码或基准测试记录。"
+                f"论文「{paper_title}」暂无开源代码or基准测试记录。"
             )
 
         parts = []

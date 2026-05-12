@@ -1,19 +1,19 @@
 """
-AllowRuleStore — 命令/工具审批记忆
+AllowRuleStore — command/tool审批记忆
 
-参考 Claude Code 的 alwaysAllowRules：用户按 'a' (always) 时把规则写入持久化存储，
-下次同类命令自动通过，不再打扰用户。
+参考 Claude Code 's alwaysAllowRules：用户按 'a' (always) 时把规则write持久化存储，
+下次同classcommand自动通ed，not再打扰用户。
 
 两级记忆：
-- session 级：仅当前会话有效（内存）
-- persistent 级：持久化到 data/allow_rules.json（重启后仍生效）
+- session 级：仅when前会话有效（memory）
+- persistent 级：持久化to data/allow_rules.json（重启后仍生效）
 
-命令指纹策略（逐级匹配）：
-1. 精确命令全文 SHA1 前 16 位（完全相同时才命中）
-2. 命令首 token（shell 解析），如 "find" / "grep" / "python3"
-3. 命令首 token + 第二 token（命令族），如 "git status" / "pip install"
+command指纹策略（逐级匹配）：
+1. 精确command全文 SHA1 前 16 位（完全相同时才命中）
+2. command首 token（shell parse），如 "find" / "grep" / "python3"
+3. command首 token + 第二 token（command族），如 "git status" / "pip install"
 
-匹配优先级：精确 > 命令族 > 首 token。越精确的规则越先命中。
+匹配优先级：精确 > command族 > 首 token。越精确's规则越先命中。
 """
 
 from __future__ import annotations
@@ -32,10 +32,10 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 
-# ---- 命令指纹计算 ----
+# ---- command指纹calculate ----
 
-# 已知的 venv / 解释器路径"末位标准化"映射：碰到 .../bin/python → "python"，
-# 让 family 指纹不受路径影响。
+# 已知's venv / 解释器path"末位标准化"map：碰to .../bin/python → "python"，
+# 让 family 指纹not受path影响。
 _BINARY_NORMALIZE = {
     "python": "python",
     "python3": "python",
@@ -51,13 +51,13 @@ _BINARY_NORMALIZE = {
 
 
 def _normalize_token(tok: str) -> str:
-    """归一化一个命令 token：
+    """归一化一个command token：
     - /path/.venv/bin/python → 'python'
     - /usr/bin/python3.11   → 'python'
-    - 纯路径 → 取 basename
+    - 纯path → 取 basename
     - 其他 → 原样
     """
-    # 含路径分隔符 & 不是 flag/路径参数
+    # 含path分隔符 & notis flag/pathparameter
     if "/" in tok and not tok.startswith("-"):
         base = tok.rsplit("/", 1)[-1]
         return _BINARY_NORMALIZE.get(base, base)
@@ -67,25 +67,25 @@ def _normalize_token(tok: str) -> str:
 def _split_chain_segments(command: str) -> List[str]:
     """把 'A && B || C ; D | E' 拆成 ['A','B','C','D','E']
 
-    只在顶层（非引号内）拆分；保守做法：用正则在 && / || / ; / | 边界 split。
+    只in顶层（非引号内）split；保守做法：用正则in && / || / ; / | 边界 split。
     """
     import re
-    # 匹配 shell 控制操作符（保守：不处理嵌套引号场景）
+    # 匹配 shell 控制操作符（保守：notprocess嵌套引号场景）
     parts = re.split(r"\s*(?:&&|\|\||;|\|)\s*", command)
     return [p.strip() for p in parts if p.strip()]
 
 
 def _meaningful_segment(command: str) -> str:
-    """从命令链里挑出"真正干活的那一段"
+    """fromcommand链里挑出"True正干活's那一段"
 
     原则：
-      - 跳过 `cd <dir>`、`mkdir -p`、`echo` 这类辅助前置
-      - 跳过纯 env 设置 `VAR=val`
-      - 返回第一段"看上去是真命令"的部分；若都跳了就返回原命令
+      - skip `cd <dir>`、`mkdir -p`、`echo` 这class辅助前置
+      - skip纯 env set `VAR=val`
+      - return第一段"看上去isTruecommand"'s部分；若都跳就return原command
 
     例：
       'cd /a/b && rm -rf x && python -m pytest -v'  → 'python -m pytest -v'
-      '(`本来是 rm 这种危险段，但 rm __pycache__ 不应该是"决定性命令"`)'
+      '(`本来is rm 这种危险段，但 rm __pycache__ not应该is"决定性command"`)'
       'cd /tmp && python app.py'                    → 'python app.py'
       'echo hello && tar xf foo.tar'                → 'tar xf foo.tar'
     """
@@ -93,8 +93,8 @@ def _meaningful_segment(command: str) -> str:
         "cd", "pushd", "popd", "mkdir", "rmdir", "echo", "printf",
         "export", "unset",
     }
-    # 'rm -rf __pycache__' 也算辅助清理（小风险，不应该成为 fingerprint 主体）
-    # 但只在路径明显是临时/缓存时跳过
+    # 'rm -rf __pycache__' 也算辅助清理（小风险，not应该成为 fingerprint 主体）
+    # 但只inpath明显is临时/cache时skip
     SKIPPABLE_RM_PATTERNS = (
         "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
         "node_modules", ".venv/", "build/", "dist/", ".tox/",
@@ -113,7 +113,7 @@ def _meaningful_segment(command: str) -> str:
         if not toks:
             continue
         head = toks[0]
-        # env VAR=val 形式 → 跳到第一个非赋值 token
+        # env VAR=val 形式 → 跳to第一个非赋value token
         i = 0
         while (i < len(toks)
                and "=" in toks[i]
@@ -126,10 +126,10 @@ def _meaningful_segment(command: str) -> str:
         # 1) cd / mkdir / echo 等辅助 → 跳
         if head in SKIPPABLE_HEADS:
             continue
-        # 2) rm + 缓存路径 → 跳
+        # 2) rm + cachepath → 跳
         if head == "rm" and any(p in seg for p in SKIPPABLE_RM_PATTERNS):
             continue
-        # 找到了一段真命令
+        # 找to一段Truecommand
         chosen = " ".join(toks[i:])
         break
 
@@ -137,9 +137,9 @@ def _meaningful_segment(command: str) -> str:
 
 
 def _first_tokens(command: str, n: int = 2) -> List[str]:
-    """提取命令的前 n 个 token（shlex 解析，容错 + 路径归一化）
+    """提取command's前 n 个 token（shlex parse，容错 + path归一化）
 
-    会先跳过辅助前缀（cd && / env VAR= / sudo），再挑出真命令段。
+    会先skip辅助前缀（cd && / env VAR= / sudo），再挑出Truecommand段。
     """
     seg = _meaningful_segment(command)
     try:
@@ -167,11 +167,11 @@ def fingerprint_exact(command: str) -> str:
 
 
 def fingerprint_family(command: str) -> Optional[str]:
-    """命令族指纹：'git status' / 'pip install' / 'python -m pytest'
+    """command族指纹：'git status' / 'pip install' / 'python -m pytest'
 
-    特殊处理：当第二个 token 是 -m / -c / 子命令 flag 时，
-    继续吸收第三个 token，让 'python -m pytest' 成为一个指纹族
-    （而不是退化成 'python'，那样会授权所有 python 调用——不安全）。
+    特殊process：when第二个 token is -m / -c / 子command flag 时，
+    continue吸收第三个 token，让 'python -m pytest' 成为一个指纹族
+    （而notis退化成 'python'，那样会授权所有 python call——not安全）。
     """
     toks = _first_tokens(command, n=3)
     if not toks:
@@ -197,7 +197,7 @@ def fingerprint_head(command: str) -> Optional[str]:
 
 
 def fingerprints_for(command: str) -> List[str]:
-    """生成多级指纹（从具体到抽象）"""
+    """generate多级指纹（from具体to抽象）"""
     fps: List[str] = [fingerprint_exact(command)]
     fam = fingerprint_family(command)
     if fam:
@@ -208,15 +208,15 @@ def fingerprints_for(command: str) -> List[str]:
     return fps
 
 
-# ---- 规则与存储 ----
+# ---- 规则with存储 ----
 
 @dataclass
 class AllowRule:
     """一条审批规则"""
     fingerprint: str          # "exact:xxxx" / "family:git status" / "head:grep"
     scope: str = "session"    # "session" / "persistent"
-    operation: str = "exec"   # 一般是 exec / tool:name
-    sample_command: str = ""  # 原始命令（供用户回溯）
+    operation: str = "exec"   # 一般is exec / tool:name
+    sample_command: str = ""  # 原始command（供用户回溯）
     created_at: float = field(default_factory=time.time)
     last_used_at: float = field(default_factory=time.time)
     hit_count: int = 0
@@ -237,10 +237,10 @@ def _resolve_default_path() -> str:
 
 
 class AllowRuleStore:
-    """规则存储：session 内存 + persistent JSON 文件"""
+    """规则存储：session memory + persistent JSON file"""
 
     def __init__(self, persistent_path: str = ""):
-        # 空值 → 用 ARH_HOME 解析；保持显式路径参数（测试用）
+        # Nonevalue → 用 ARH_HOME parse；保持显式pathparameter（测试用）
         if not persistent_path:
             persistent_path = _resolve_default_path()
         self._persistent_path = Path(persistent_path)
@@ -258,9 +258,9 @@ class AllowRuleStore:
             for rec in data.get("rules", []):
                 rule = AllowRule(**rec)
                 self._persistent[rule.fingerprint] = rule
-            logger.info(f"[AllowRules] 加载 {len(self._persistent)} 条持久化规则")
+            logger.info(f"[AllowRules] load {len(self._persistent)} 条持久化规则")
         except Exception as e:
-            logger.warning(f"[AllowRules] 加载失败: {e}")
+            logger.warning(f"[AllowRules] loadfailed: {e}")
 
     def _save_persistent(self) -> None:
         try:
@@ -273,14 +273,14 @@ class AllowRuleStore:
                     indent=2,
                 )
         except Exception as e:
-            logger.warning(f"[AllowRules] 保存失败: {e}")
+            logger.warning(f"[AllowRules] savefailed: {e}")
 
     def find_match(
         self,
         command: str,
         operation: str = "exec",
     ) -> Optional[AllowRule]:
-        """按多级指纹查找命中的规则"""
+        """按多级指纹find命中's规则"""
         fps = fingerprints_for(command)
         with self._lock:
             for fp in fps:
@@ -293,7 +293,7 @@ class AllowRuleStore:
                 if rule and rule.operation == operation:
                     rule.hit_count += 1
                     rule.last_used_at = time.time()
-                    # 命中也写回（方便下次启动时看出冷热）
+                    # 命中也写回（方便下次start时看出冷热）
                     self._save_persistent()
                     return rule
         return None
@@ -319,7 +319,7 @@ class AllowRuleStore:
 
     def add_persistent(self, command: str, operation: str = "exec",
                        level: str = "family") -> AllowRule:
-        """加入持久化规则（写入 data/allow_rules.json）"""
+        """加入持久化规则（write data/allow_rules.json）"""
         fp = {
             "exact": fingerprint_exact(command),
             "family": fingerprint_family(command) or fingerprint_head(command) or fingerprint_exact(command),
@@ -360,5 +360,5 @@ class AllowRuleStore:
             }
 
 
-# 全局单例
+# global单例
 allow_rule_store = AllowRuleStore()

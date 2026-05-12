@@ -1,8 +1,8 @@
 """
-论文与资源推荐模块
+Paper and Resource Recommendation Module
 
-提供个性化论文推荐和开源资源推荐。
-搜索策略：先查本地数据库，无结果时实时调用 Arxiv API。
+Provides personalized paper recommendations and open-source resource recommendations.
+Search strategy: first check local database, then call Arxiv API in real-time if no results found.
 """
 
 import re
@@ -14,26 +14,26 @@ logger = get_logger(__name__)
 
 
 def extract_keywords(query: str) -> str:
-    """从自然语言查询中提取搜索关键词
+    """Extract search keywords from natural language query
 
-    去除中文指令性语句，保留核心术语。
-    例如: "帮我搜索一下arxiv上最新的有关Agent Memory的论文" -> "Agent Memory"
+    Remove Chinese directive phrases, keep core terms.
+    Example: "帮我搜索一下arxiv上最新的有关Agent Memory的论文" -> "Agent Memory"
     """
-    # 去除常见中文指令词/停用词/修饰词
+    # Remove common Chinese directive words/stop words/modifiers
     cleaned = re.sub(
         r"(请|帮我|帮忙|给我|搜索|查找|找一下|一下|最新|有关|关于|的论文|论文|文章|arxiv|上|在|推荐|一些|相关|地址|内容|信息|详情|详细)",
         " ",
         query,
     )
-    # 提取英文词组（连续的英文字母/数字，含连字符和空格）
+    # Extract English phrases (consecutive English letters/digits, with hyphens and spaces)
     english_terms = re.findall(r"[A-Za-z][A-Za-z0-9\- ]*[A-Za-z0-9]", cleaned)
-    # 中文停用词
+    # Chinese stop words
     chinese_stopwords = {
         "帮我", "搜索", "查找", "最新", "有关", "关于", "论文", "文章",
         "推荐", "一些", "相关", "一下", "帮忙", "给我", "还是",
         "地址", "内容", "信息", "详情", "详细",
     }
-    # 提取中文关键词（2字以上，去除停用词后）
+    # Extract Chinese keywords (2+ characters, after removing stop words)
     chinese_terms = re.findall(r"[\u4e00-\u9fff]{2,}", cleaned)
 
     keywords = []
@@ -48,12 +48,12 @@ def extract_keywords(query: str) -> str:
     if keywords:
         return " ".join(keywords)
 
-    # 回退：直接用原始查询（去除首尾空格）
+    # Fallback: use original query directly (trim whitespace)
     return query.strip()
 
 
 class Recommender:
-    """论文与资源推荐器"""
+    """Paper and Resource Recommender"""
 
     async def recommend_papers(
         self,
@@ -61,45 +61,45 @@ class Recommender:
         field: str = "",
         limit: int = 5,
     ) -> List[Dict[str, Any]]:
-        """推荐论文
+        """Recommend papers
 
-        搜索策略：
-        1. 从本地数据库搜索
-        2. 无结果时实时调用 Arxiv API
+        Search strategy:
+        1. Search from local database
+        2. If no results, call Arxiv API in real-time
 
         Args:
-            query: 搜索关键词（可以是自然语言）
-            field: 细分领域
-            limit: 返回数量
+            query: Search keywords (can be natural language)
+            field: Sub-field
+            limit: Number of results to return
 
         Returns:
-            推荐论文列表
+            List of recommended papers
         """
-        logger.info(f"推荐论文: query={query}, field={field}")
+        logger.info(f"Recommend papers: query={query}, field={field}")
         keywords = extract_keywords(query)
-        logger.info(f"提取关键词: {keywords}")
+        logger.info(f"Extracted keywords: {keywords}")
 
-        # 中文术语翻译，提高英文 API 召回率
+        # Translate Chinese terms to improve English API recall
         try:
             from arh.research.keyword_translator import translate_chinese_keywords
             keywords = translate_chinese_keywords(keywords)
-            logger.info(f"翻译后关键词: {keywords}")
+            logger.info(f"Translated keywords: {keywords}")
         except ImportError:
             pass
 
-        # 1. 先从本地数据库搜索
+        # 1. First search local database
         results = self._search_local_db(keywords, field, limit)
         if results:
             return results
 
-        # 2. 数据库无结果，实时调用 Arxiv API
+        # 2. No results in database, call Arxiv API in real-time
         results = await self._search_arxiv_live(keywords, limit)
         return results
 
     def _search_local_db(
         self, keywords: str, field: str = "", limit: int = 5
     ) -> List[Dict[str, Any]]:
-        """从本地数据库搜索论文"""
+        """Search papers from local database"""
         try:
             from arh.core.config import get_config
             from arh.data.database import DatabaseManager
@@ -111,7 +111,7 @@ class Recommender:
 
             with db.get_session() as session:
                 repo = PaperRepository(session)
-                # 对每个关键词分别搜索
+                # Search for each keyword separately
                 terms = keywords.split()
                 all_papers = []
                 seen_uids = set()
@@ -128,45 +128,45 @@ class Recommender:
                 if not all_papers:
                     return []
 
-                # 按发布时间排序，取前 limit 条
+                # Sort by publication date, take top limit
                 all_papers.sort(
                     key=lambda p: p.published_at if p.published_at else "", reverse=True
                 )
                 return [self._paper_to_dict(p) for p in all_papers[:limit]]
 
         except Exception as e:
-            logger.warning(f"本地数据库搜索失败: {e}")
+            logger.warning(f"Local database search failed: {e}")
             return []
 
     async def _search_arxiv_live(
         self, keywords: str, limit: int = 5
     ) -> List[Dict[str, Any]]:
-        """实时调用 Arxiv API 搜索论文
+        """Call Arxiv API in real-time to search papers
 
-        Arxiv API 对英文关键词搜索效果更好，
-        因此优先使用英文术语搜索。
+        Arxiv API works best with English keywords,
+        so prioritize English term search.
         """
         try:
             import arxiv
         except ImportError:
-            logger.warning("arxiv 包未安装，无法实时搜索")
+            logger.warning("arxiv package not installed, cannot search in real-time")
             return []
 
         try:
-            # 提取英文和中文关键词分别处理
+            # Extract English and Chinese keywords separately
             english_terms = re.findall(r"[A-Za-z][A-Za-z0-9\-]*", keywords)
             chinese_terms = re.findall(r"[\u4e00-\u9fff]+", keywords)
 
             if english_terms:
-                # 优先用英文关键词搜索（Arxiv 对英文支持最好）
+                # Prefer English keywords (Arxiv has best support for English)
                 search_query = " AND ".join(f'all:"{t}"' for t in english_terms)
             elif chinese_terms:
-                # 只有中文关键词时也尝试搜索
+                # Try searching with Chinese keywords too
                 search_query = " AND ".join(f'all:"{t}"' for t in chinese_terms)
             else:
                 return []
 
-            logger.info(f"Arxiv 搜索查询: {search_query}")
+            logger.info(f"Arxiv search query: {search_query}")
 
             search = arxiv.Search(
                 query=search_query,
@@ -187,12 +187,12 @@ class Recommender:
                     "source": "arxiv_live",
                 })
 
-            logger.info(f"Arxiv 实时搜索: 找到 {len(results)} 篇论文")
+            logger.info(f"Arxiv real-time search: found {len(results)} papers")
 
-            # 如果英文搜索无结果且还有中文关键词，尝试中文搜索
+            # If English search has no results and there are Chinese keywords, try Chinese search
             if not results and chinese_terms and english_terms:
                 cn_query = " AND ".join(f'all:"{t}"' for t in chinese_terms)
-                logger.info(f"英文搜索无结果，尝试中文搜索: {cn_query}")
+                logger.info(f"English search had no results, trying Chinese search: {cn_query}")
                 search = arxiv.Search(
                     query=cn_query,
                     max_results=limit,
@@ -213,11 +213,11 @@ class Recommender:
             return results
 
         except Exception as e:
-            logger.error(f"Arxiv 实时搜索失败: {e}")
+            logger.error(f"Arxiv real-time search failed: {e}")
             return []
 
     def _paper_to_dict(self, paper) -> Dict[str, Any]:
-        """将 Paper ORM 对象转为字典"""
+        """Convert Paper ORM object to dictionary"""
         return {
             "title": paper.title,
             "url": paper.url,
@@ -229,23 +229,23 @@ class Recommender:
         }
 
     async def recommend_models(self, task: str = "", limit: int = 5) -> List[Dict[str, Any]]:
-        """推荐开源模型
+        """Recommend open-source models
 
-        搜索策略：
-        1. 通过 PapersWithCode 搜索任务相关的基准测试和模型
-        2. 交叉引用本地 Model 表（如有）
-        3. 返回排序后的模型列表
+        Search strategy:
+        1. Search task-related benchmarks and models via PapersWithCode
+        2. Cross-reference local Model table (if any)
+        3. Return sorted model list
 
         Args:
-            task: 任务描述（如 "NLP文本分类"）
-            limit: 返回数量
+            task: Task description (e.g., "NLP text classification")
+            limit: Number of results to return
 
         Returns:
-            推荐模型列表
+            List of recommended models
         """
-        logger.info(f"推荐模型: task={task}")
+        logger.info(f"Recommend models: task={task}")
 
-        # 中文术语翻译
+        # Translate Chinese terms
         translated_task = task
         try:
             from arh.research.keyword_translator import translate_chinese_keywords
@@ -257,11 +257,11 @@ class Recommender:
             from arh.research.pwc_client import get_pwc_client
             pwc = get_pwc_client()
         except ImportError:
-            logger.warning("PapersWithCode 客户端不可用，跳过模型推荐")
+            logger.warning("PapersWithCode client unavailable, skipping model recommendation")
             return []
 
         try:
-            # 搜索与任务相关的论文，提取其中的模型信息
+            # Search for papers related to the task, extract model information
             results = await pwc.search(query=translated_task, limit=limit)
             models = []
             seen_names = set()
@@ -271,7 +271,7 @@ class Recommender:
                 if not paper_id:
                     continue
 
-                # 获取该论文的代码仓库，从中提取模型信息
+                # Get code repositories for this paper, extract model information
                 try:
                     repos = await pwc.get_paper_code(paper_id)
                 except Exception:
@@ -286,7 +286,7 @@ class Recommender:
                     models.append({
                         "name": name,
                         "url": repo.get("url", ""),
-                        "description": f"来自论文: {paper.get('title', '')}",
+                        "description": f"From paper: {paper.get('title', '')}",
                         "stars": repo.get("stars", 0),
                         "framework": repo.get("framework", ""),
                         "source": "paperswithcode",
@@ -295,7 +295,7 @@ class Recommender:
                 if len(models) >= limit:
                     break
 
-            # 尝试交叉引用本地 Model 表
+            # Try cross-referencing local Model table
             try:
                 from arh.core.config import get_config
                 from arh.data.database import DatabaseManager
@@ -320,34 +320,34 @@ class Recommender:
                                 "source": "local_db",
                             })
             except (ImportError, Exception) as e:
-                logger.debug(f"本地 Model 表查询失败: {e}")
+                logger.debug(f"Local Model table query failed: {e}")
 
-            # 按星标数降序排列
+            # Sort by star count descending
             models.sort(key=lambda m: m.get("stars", 0), reverse=True)
             return models[:limit]
 
         except Exception as e:
-            logger.error(f"推荐模型失败: {e}")
+            logger.error(f"Model recommendation failed: {e}")
             return []
 
     async def recommend_projects(self, field: str = "", limit: int = 5) -> List[Dict[str, Any]]:
-        """推荐开源项目
+        """Recommend open-source projects
 
-        搜索策略：
-        1. 通过 PapersWithCode 搜索领域相关的代码仓库
-        2. 交叉引用本地 Project 表（如有）
-        3. 返回排序后的项目列表
+        Search strategy:
+        1. Search domain-related code repositories via PapersWithCode
+        2. Cross-reference local Project table (if any)
+        3. Return sorted project list
 
         Args:
-            field: 细分领域
-            limit: 返回数量
+            field: Sub-field
+            limit: Number of results to return
 
         Returns:
-            推荐项目列表
+            List of recommended projects
         """
-        logger.info(f"推荐项目: field={field}")
+        logger.info(f"Recommend projects: field={field}")
 
-        # 中文术语翻译
+        # Translate Chinese terms
         translated_field = field
         try:
             from arh.research.keyword_translator import translate_chinese_keywords
@@ -359,11 +359,11 @@ class Recommender:
             from arh.research.pwc_client import get_pwc_client
             pwc = get_pwc_client()
         except ImportError:
-            logger.warning("PapersWithCode 客户端不可用，跳过项目推荐")
+            logger.warning("PapersWithCode client unavailable, skipping project recommendation")
             return []
 
         try:
-            # 搜索与领域相关的论文及代码仓库
+            # Search for domain-related papers and code repositories
             query = translated_field or "machine learning"
             results = await pwc.search(query=query, limit=limit)
             projects = []
@@ -388,7 +388,7 @@ class Recommender:
                     projects.append({
                         "name": repo.get("name", ""),
                         "url": url,
-                        "description": f"来自论文: {paper.get('title', '')}",
+                        "description": f"From paper: {paper.get('title', '')}",
                         "stars": repo.get("stars", 0),
                         "framework": repo.get("framework", ""),
                         "source": "paperswithcode",
@@ -397,7 +397,7 @@ class Recommender:
                 if len(projects) >= limit:
                     break
 
-            # 尝试交叉引用本地 Project 表
+            # Try cross-referencing local Project table
             try:
                 from arh.core.config import get_config
                 from arh.data.database import DatabaseManager
@@ -422,16 +422,16 @@ class Recommender:
                                 "source": "local_db",
                             })
             except (ImportError, Exception) as e:
-                logger.debug(f"本地 Project 表查询失败: {e}")
+                logger.debug(f"Local Project table query failed: {e}")
 
-            # 按星标数降序排列
+            # Sort by star count descending
             projects.sort(key=lambda p: p.get("stars", 0), reverse=True)
             return projects[:limit]
 
         except Exception as e:
-            logger.error(f"推荐项目失败: {e}")
+            logger.error(f"Project recommendation failed: {e}")
             return []
 
 
-# 全局实例
+# Global instance
 recommender = Recommender()

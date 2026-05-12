@@ -1,15 +1,15 @@
 """
-exec 工具 — 执行 shell 命令
+exec tool - execute shell commands
 
-参考 OpenClaw 的 exec 工具设计：
-- 默认前台执行，在 yieldMs 毫秒内完成 → 返回完整输出
-- 超过 yieldMs 未完成 → 自动背景化，返回 session_id 供后续 process 工具查询
-- 显式 background=True → 立即背景化
+Reference OpenClaw's exec tool design:
+- Default foreground execution, completes within yieldMs milliseconds → returns full output
+- Exceeds yieldMs without completion → auto background, returns session_id for subsequent process tool queries
+- Explicit background=True → immediate background
 
-安全：
-- 命令通过 shell 执行（/bin/sh -c），用户需要对输入负责
-- 可通过 ApprovalGate（Phase H）做危险命令拦截
-- workdir 可选限定在 workspace 内（由 fs_policy 辅助）
+Security:
+- Commands executed via shell (/bin/sh -c), user is responsible for input
+- Dangerous commands can be intercepted via ApprovalGate (Phase H)
+- workdir optionally limited to workspace (assisted by fs_policy)
 """
 
 import asyncio
@@ -22,18 +22,18 @@ from arh.tools.base import BaseTool, ToolResult
 logger = get_logger(__name__)
 
 _DESC = (
-    "执行 shell 命令（/bin/sh -c）。支持前台/后台模式。\n"
-    "- 默认前台：在 yield_ms 毫秒内完成即返回完整 stdout+stderr 与 exit_code\n"
-    "- 超时未完成：自动背景化，返回 session_id 供 process 工具后续查询/控制\n"
+    "execute shell command（/bin/sh -c）。support前台/后台mode。\n"
+    "- 默认前台：in yield_ms 毫秒内complete即return完整 stdout+stderr with exit_code\n"
+    "- timeout未complete：自动背景化，return session_id 供 process tool后续查询/控制\n"
     "- background=true：立即背景化\n"
-    "\n适用场景：跑测试 / 构建 / 训练脚本 / 文件处理 / git 操作等任何命令行任务。"
+    "\n适用场景：跑测试 / 构建 / 训练脚本 / fileprocess / git 操作等任何commandrowtask。"
 )
 
 
 class ExecTool(BaseTool):
     concurrency_class = "exclusive"
 
-    """执行 shell 命令"""
+    """Execute shell command"""
 
     @property
     def name(self) -> str:
@@ -49,67 +49,67 @@ class ExecTool(BaseTool):
             "properties": {
                 "command": {
                     "type": "string",
-                    "description": "要执行的 shell 命令",
+                    "description": "要execute's shell command",
                 },
                 "workdir": {
                     "type": "string",
-                    "description": "工作目录（可选，默认当前目录）",
+                    "description": "工作directory（optional，默认when前directory）",
                 },
                 "env": {
                     "type": "object",
-                    "description": "环境变量字典（可选，与当前环境合并）",
+                    "description": "环境变量dict（optional，withwhen前环境merge）",
                     "additionalProperties": {"type": "string"},
                 },
                 "yield_ms": {
                     "type": "integer",
-                    "description": "前台执行等待时间（毫秒），默认 10000 (10 秒)。超时后自动背景化。",
+                    "description": "前台executewaittime（毫秒），默认 10000 (10 秒)。timeout后自动背景化。",
                 },
                 "background": {
                     "type": "boolean",
-                    "description": "是否立即以后台模式启动。默认 false。",
+                    "description": "isnot立即以后台modestart。默认 false。",
                 },
                 "timeout": {
                     "type": "integer",
-                    "description": "总超时时间（秒，0=无限）。后台模式下仍会在超时后尝试终止进程。",
+                    "description": "总timeouttime（秒，0=无限）。后台mode下仍会intimeout后尝试终止process。",
                 },
             },
             "required": ["command"],
         }
 
     def is_read_only(self) -> bool:
-        return False  # 命令可能修改文件/系统状态
+        return False  # command may modify files/system state
 
     def requires_plan(self) -> bool:
         return True
 
     def get_timeout(self) -> float:
-        # 工具自身的 asyncio.wait_for 外框超时（不含审批等待）
-        # 实际命令超时由 yield_ms + timeout 参数控制
-        # 设为 180s：超过需用 background=True 模式
+        # Tool's own asyncio.wait_for outer timeout (excluding approval wait)
+        # Actual command timeout controlled by yield_ms + timeout parameters
+        # Set to 180s: longer requires background=True mode
         return 180.0
 
     def get_max_result_chars(self) -> int:
-        return 12000  # 命令输出可能较长
+        return 12000  # commandoutput可能较长
 
     def get_display_summary(self) -> str:
-        return "执行 shell 命令"
+        return "Execute shell command"
 
     async def execute(self, **kwargs) -> ToolResult:
-        command = self._require_str(kwargs, "command", "命令")
+        command = self._require_str(kwargs, "command", "command")
         workdir = self._optional_str(kwargs, "workdir")
         env = kwargs.get("env") or {}
         yield_ms = self._optional_int(kwargs, "yield_ms", default=10000, min_val=0, max_val=600000)
         background = bool(kwargs.get("background", False))
         timeout_seconds = self._optional_int(kwargs, "timeout", default=0, min_val=0, max_val=7200)
 
-        # env 必须是 {str: str}
+        # env requiredis {str: str}
         if env and not isinstance(env, dict):
-            return ToolResult.input_error("env 必须是字典")
+            return ToolResult.input_error("env requiredisdict")
         env_str = {str(k): str(v) for k, v in env.items()} if env else None
 
-        # NOTE: 审批（approval_gate.check_exec）已由 AgentLoop._execute_single 在
-        # asyncio.wait_for 之外统一处理，这里不再重复询问。这样审批等待 y/N
-        # 的时间不会计入 tool.get_timeout()。
+        # NOTE: 审批（approval_gate.check_exec）ed由 AgentLoop._execute_single in
+        # asyncio.wait_for 之外统一process，这里not再duplicate询问。这样审批wait y/N
+        # 'stimenot会计入 tool.get_timeout()。
 
         from arh.runtime.process_manager import process_manager
         try:
@@ -119,15 +119,15 @@ class ExecTool(BaseTool):
                 env=env_str,
             )
         except Exception as e:
-            logger.error(f"[exec] spawn 失败: {e}", exc_info=True)
-            return ToolResult.internal_error(f"启动进程失败: {e}")
+            logger.error(f"[exec] spawn failed: {e}", exc_info=True)
+            return ToolResult.internal_error(f"startprocessfailed: {e}")
 
         logger.info(f"[exec] session={session.session_id} cmd={command[:80]!r} bg={background}")
 
-        # 立即后台：返回 session_id
+        # 立即后台：return session_id
         if background:
             return ToolResult.ok(
-                output=f"已在后台启动: session_id={session.session_id}\n命令: {command[:200]}",
+                output=f"edin后台start: session_id={session.session_id}\ncommand: {command[:200]}",
                 data={
                     "status": "running",
                     "session_id": session.session_id,
@@ -136,17 +136,17 @@ class ExecTool(BaseTool):
                 },
             )
 
-        # 前台：等待 yield_ms 或进程结束
+        # 前台：wait yield_ms orprocessend
         yield_seconds = yield_ms / 1000.0
         exited = await process_manager.wait_for_exit(session.session_id, timeout=yield_seconds)
 
-        # 若超过 yield_ms 仍未结束 + 指定了总 timeout，继续等
+        # 若超ed yield_ms 仍未end + 指定总 timeout，continue等
         if not exited and timeout_seconds > 0:
             remaining = timeout_seconds - yield_seconds
             if remaining > 0:
                 exited = await process_manager.wait_for_exit(session.session_id, timeout=remaining)
             if not exited:
-                # 超过总超时：尝试 terminate
+                # 超ed总timeout：尝试 terminate
                 await process_manager.kill(session.session_id, signal_name="TERM")
                 await process_manager.wait_for_exit(session.session_id, timeout=2.0)
                 # 仍未退出 → kill -9
@@ -154,20 +154,20 @@ class ExecTool(BaseTool):
                 if refreshed and refreshed.is_running:
                     await process_manager.kill(session.session_id, signal_name="KILL")
 
-        # 读取输出
+        # readoutput
         chunk = await process_manager.read_new_output(session.session_id, max_bytes=20000)
         output = chunk.get("output", "")
         still_running = chunk.get("is_running", False)
         exit_code = chunk.get("exit_code")
 
         if still_running:
-            # 前台超时但 yield_ms 设计：返回已有输出 + session_id
+            # 前台timeout但 yield_ms 设计：returned有output + session_id
             return ToolResult.ok(
                 output=(
-                    f"命令仍在运行（已超过 yield_ms={yield_ms}ms，自动背景化）。\n"
+                    f"command仍inrun（ed超ed yield_ms={yield_ms}ms，自动背景化）。\n"
                     f"session_id={session.session_id}\n"
-                    f"后续请用 process 工具（action=poll 或 log）查询进度。\n"
-                    f"\n--- 已输出 ---\n{output}"
+                    f"后续请用 process tool（action=poll or log）查询进度。\n"
+                    f"\n--- edoutput ---\n{output}"
                 ),
                 data={
                     "status": "running",
@@ -178,16 +178,16 @@ class ExecTool(BaseTool):
                 },
             )
 
-        # 已退出
+        # ed退出
         success = exit_code == 0
         header = (
-            f"✓ 命令完成 exit_code={exit_code}"
+            f"✓ commandcomplete exit_code={exit_code}"
             if success else
-            f"✗ 命令失败 exit_code={exit_code}"
+            f"✗ commandfailed exit_code={exit_code}"
         )
-        body = output if output else "(无输出)"
+        body = output if output else "(无output)"
         return ToolResult.ok(
-            output=f"{header}\nsession={session.session_id}\n\n--- 输出 ---\n{body}",
+            output=f"{header}\nsession={session.session_id}\n\n--- output ---\n{body}",
             data={
                 "status": "exited",
                 "session_id": session.session_id,

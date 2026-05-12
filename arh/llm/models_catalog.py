@@ -1,18 +1,18 @@
 """
-models.dev 模型目录集成
+models.dev model catalog integration
 
-参考 hermes-agent/agent/models_dev.py 的设计：
-- 从 https://models.dev/api/v1/models.json 拉取模型目录
-- 磁盘缓存到 cache/models_dev.json（1h TTL）
-- 进程内内存缓存
-- get_model_info(provider, model_id) 查询
-- search_models(query) 模糊搜索
-- list_provider_models(provider) 列出某 provider 下的模型
+Reference hermes-agent/agent/models_dev.py design:
+- Fetch model catalog from https://models.dev/api/v1/models.json
+- Disk cache at cache/models_dev.json (1h TTL)
+- In-process memory cache
+- get_model_info(provider, model_id) query
+- search_models(query) fuzzy search
+- list_provider_models(provider) list models under a provider
 
-与 openrouter_catalog.py 的区别：
-- openrouter_catalog 只查 OpenRouter 的目录（聚合器视角）
-- models_catalog 查 models.dev（更全面，包含直连 provider 的模型信息）
-- 两者共享同一个 ModelInfo 结构，但数据源不同
+Differences from openrouter_catalog.py:
+- openrouter_catalog only queries OpenRouter's catalog (aggregator view)
+- models_catalog queries models.dev (more comprehensive, includes direct provider model info)
+- Both share the same ModelInfo structure, but data sources are different
 """
 
 from __future__ import annotations
@@ -30,12 +30,12 @@ logger = get_logger(__name__)
 
 
 # ===========================================================================
-# 数据模型
+# Data models
 # ===========================================================================
 
 @dataclass
 class ModelInfo:
-    """models.dev 模型元信息"""
+    """models.dev model metadata"""
     id: str                                 # e.g. "claude-sonnet-4-20250514"
     name: str = ""                          # human-readable
     provider: str = ""                      # provider slug e.g. "anthropic"
@@ -47,7 +47,7 @@ class ModelInfo:
     modality: str = "text"                  # text | text+image | etc.
 
     def format_cost(self) -> str:
-        """返回成本描述"""
+        """Return cost description"""
         if self.input_cost_per_million == 0 and self.output_cost_per_million == 0:
             return "free"
         parts = []
@@ -58,7 +58,7 @@ class ModelInfo:
         return ", ".join(parts) if parts else "unknown"
 
     def format_capabilities(self) -> str:
-        """返回能力描述"""
+        """Return capability description"""
         caps: List[str] = []
         if self.supports_tools:
             caps.append("tools")
@@ -68,17 +68,17 @@ class ModelInfo:
 
 
 # ===========================================================================
-# 网络 + 缓存
+# Network + cache
 # ===========================================================================
 
 MODELS_DEV_URL = "https://models.dev/api.json"
-_CACHE_TTL_SECONDS = 3600  # 1 小时
+_CACHE_TTL_SECONDS = 3600  # 1 hour
 _NETWORK_TIMEOUT = 10.0
 
-# 进程内缓存
+# In-process cache
 _memory_cache: Optional[Dict[str, List[ModelInfo]]] = None
 _memory_cache_ts: float = 0.0
-# 扁平索引：model_key -> ModelInfo（按 "provider/model_id" 索引）
+# Flat index: model_key -> ModelInfo (indexed by "provider/model_id")
 _flat_index: Optional[Dict[str, ModelInfo]] = None
 
 
@@ -91,7 +91,7 @@ def _cache_path() -> Path:
 
 
 def _load_from_disk() -> Optional[Dict[str, List[ModelInfo]]]:
-    """从磁盘缓存加载"""
+    """Load from disk cache"""
     p = _cache_path()
     if not p.exists():
         return None
@@ -102,7 +102,7 @@ def _load_from_disk() -> Optional[Dict[str, List[ModelInfo]]]:
             return None
         cached_at = float(payload.get("cached_at", 0))
         if time.time() - cached_at > _CACHE_TTL_SECONDS:
-            logger.debug("[ModelsDev] 磁盘缓存已过期")
+            logger.debug("[ModelsDev] Disk cache expired")
             return None
         result: Dict[str, List[ModelInfo]] = {}
         raw_providers = payload.get("providers", {})
@@ -112,12 +112,12 @@ def _load_from_disk() -> Optional[Dict[str, List[ModelInfo]]]:
             result[prov_id] = [ModelInfo(**m) for m in models_list]
         return result
     except Exception as e:
-        logger.warning(f"[ModelsDev] 读缓存失败: {e}")
+        logger.warning(f"[ModelsDev] Failed to read cache: {e}")
         return None
 
 
 def _save_to_disk(data: Dict[str, List[ModelInfo]]) -> None:
-    """保存到磁盘缓存"""
+    """Save to disk cache"""
     p = _cache_path()
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -130,15 +130,15 @@ def _save_to_disk(data: Dict[str, List[ModelInfo]]) -> None:
                 "count": sum(len(v) for v in data.values()),
                 "providers": serializable,
             }, f, ensure_ascii=False, indent=2)
-        logger.info(f"[ModelsDev] 写缓存: {p}")
+        logger.info(f"[ModelsDev] Write cache: {p}")
     except Exception as e:
-        logger.warning(f"[ModelsDev] 写缓存失败: {e}")
+        logger.warning(f"[ModelsDev] Failed to write cache: {e}")
 
 
 def _parse_models_dev(raw: Dict[str, Any]) -> Dict[str, List[ModelInfo]]:
-    """解析 models.dev API 响应
+    """Parse models.dev API response
 
-    models.dev 的数据结构（2025 格式）：
+    models.dev data structure (2025 format):
     {
       "anthropic": {
         "id": "anthropic",
@@ -159,8 +159,8 @@ def _parse_models_dev(raw: Dict[str, Any]) -> Dict[str, List[ModelInfo]]:
     }
     """
     result: Dict[str, List[ModelInfo]] = {}
-    # models.dev 直接返回 {provider_id: {id, name, models: {...}}} 格式
-    # 如果有外层 "providers" key 则取之，否则顶层就是 providers dict
+    # models.dev directly returns {provider_id: {id, name, models: {...}}} format
+    # If there's an outer "providers" key, use it; otherwise top level is providers dict
     if "providers" in raw and isinstance(raw["providers"], dict):
         providers = raw["providers"]
     else:
@@ -180,7 +180,7 @@ def _parse_models_dev(raw: Dict[str, Any]) -> Dict[str, List[ModelInfo]]:
             if not isinstance(model_data, dict):
                 continue
 
-            # context_length: models.dev 用 limit.context，旧格式用 context_length
+            # context_length: models.dev uses limit.context, old format uses context_length
             ctx = 128000
             limit_raw = model_data.get("limit") or {}
             if isinstance(limit_raw, dict) and limit_raw.get("context"):
@@ -194,7 +194,7 @@ def _parse_models_dev(raw: Dict[str, Any]) -> Dict[str, List[ModelInfo]]:
                 except (TypeError, ValueError):
                     pass
 
-            # pricing: models.dev 用 cost.input/cost.output，旧格式用 pricing.input/pricing.output
+            # pricing: models.dev uses cost.input/cost.output, old format uses pricing.input/pricing.output
             cost_raw = model_data.get("cost") or {}
             if isinstance(cost_raw, dict):
                 input_cost = _parse_cost(cost_raw.get("input"))
@@ -204,7 +204,7 @@ def _parse_models_dev(raw: Dict[str, Any]) -> Dict[str, List[ModelInfo]]:
                 input_cost = _parse_cost(pricing.get("input"))
                 output_cost = _parse_cost(pricing.get("output"))
 
-            # capabilities: models.dev 用 tool_call/reasoning/attachment，旧格式用 capabilities.tools
+            # capabilities: models.dev uses tool_call/reasoning/attachment, old format uses capabilities.tools
             supports_tools = bool(model_data.get("tool_call", False))
             if not supports_tools:
                 caps = model_data.get("capabilities") or {}
@@ -239,7 +239,7 @@ def _parse_models_dev(raw: Dict[str, Any]) -> Dict[str, List[ModelInfo]]:
 
 
 def _parse_cost(value: Any) -> float:
-    """解析定价（可能是 "$3.00" 或 "3.00" 或数字）"""
+    """Parse pricing (could be "$3.00" or "3.00" or number)"""
     if value is None:
         return 0.0
     if isinstance(value, (int, float)):
@@ -254,11 +254,11 @@ def _parse_cost(value: Any) -> float:
 
 
 def _fetch_from_network(timeout: float = _NETWORK_TIMEOUT) -> Optional[Dict[str, List[ModelInfo]]]:
-    """从 models.dev 拉取模型目录"""
+    """Fetch model catalog from models.dev"""
     try:
         import httpx
     except ImportError:
-        logger.warning("[ModelsDev] httpx 未安装，无法拉取目录")
+        logger.warning("[ModelsDev] httpx not installed, cannot fetch catalog")
         return None
 
     try:
@@ -267,7 +267,7 @@ def _fetch_from_network(timeout: float = _NETWORK_TIMEOUT) -> Optional[Dict[str,
             resp.raise_for_status()
             payload = resp.json()
     except Exception as e:
-        logger.warning(f"[ModelsDev] 拉取失败: {e}")
+        logger.warning(f"[ModelsDev] Fetch failed: {e}")
         return None
 
     if not isinstance(payload, dict):
@@ -277,19 +277,19 @@ def _fetch_from_network(timeout: float = _NETWORK_TIMEOUT) -> Optional[Dict[str,
 
 
 def _build_flat_index(data: Dict[str, List[ModelInfo]]) -> Dict[str, ModelInfo]:
-    """构建扁平索引：按 "provider/model_id" 和 "model_id" 双重索引"""
+    """Build flat index: dual index by "provider/model_id" and "model_id"."""
     index: Dict[str, ModelInfo] = {}
     for prov_id, models in data.items():
         for m in models:
-            # provider/model_id 索引
+            # provider/model_id index
             index[f"{prov_id}/{m.id}"] = m
-            # 纯 model_id 索引（后写入覆盖，即同 id 的取最后出现的）
+            # pure model_id index (later writes overwrite, i.e., same id takes the last occurrence)
             index[m.id] = m
     return index
 
 
 # ===========================================================================
-# 公开 API
+# Public API
 # ===========================================================================
 
 def get_models_dev(
@@ -297,24 +297,24 @@ def get_models_dev(
     force_refresh: bool = False,
     prefer_cache: bool = True,
 ) -> Dict[str, List[ModelInfo]]:
-    """获取 models.dev 模型目录
-
-    优先级（默认 prefer_cache=True）：
-      1. 进程内内存缓存（< 1 小时）
-      2. 磁盘缓存（< 1 小时）
-      3. 网络拉取 → 更新缓存
-      4. 网络失败 → 降级读过期磁盘缓存
-      5. 都没有 → 返回空 dict（不抛异常）
+    """Get models.dev model catalog
+    
+    Priority (default prefer_cache=True):
+      1. In-process memory cache (< 1 hour)
+      2. Disk cache (< 1 hour)
+      3. Network fetch → update cache
+      4. Network failed → fallback to expired disk cache
+      5. None → return empty dict (no exception raised)
     """
     global _memory_cache, _memory_cache_ts, _flat_index
 
     now = time.time()
 
     if not force_refresh and prefer_cache:
-        # 1. 内存缓存
+        # 1. Memory cache
         if _memory_cache is not None and now - _memory_cache_ts < _CACHE_TTL_SECONDS:
             return _memory_cache
-        # 2. 磁盘缓存
+        # 2. Disk cache
         cached = _load_from_disk()
         if cached is not None:
             _memory_cache = cached
@@ -322,7 +322,7 @@ def get_models_dev(
             _flat_index = _build_flat_index(cached)
             return cached
 
-    # 3. 网络
+    # 3. Network
     fresh = _fetch_from_network()
     if fresh is not None:
         _save_to_disk(fresh)
@@ -331,7 +331,7 @@ def get_models_dev(
         _flat_index = _build_flat_index(fresh)
         return fresh
 
-    # 4. 过期磁盘作为兜底
+    # 4. Expired disk as fallback
     p = _cache_path()
     if p.exists():
         try:
@@ -343,7 +343,7 @@ def get_models_dev(
                 if isinstance(models_list, list):
                     stale[prov_id] = [ModelInfo(**m) for m in models_list]
             if stale:
-                logger.warning("[ModelsDev] 网络失败，降级使用过期缓存")
+                logger.warning("[ModelsDev] Network failed, falling back to expired cache")
                 _memory_cache = stale
                 _memory_cache_ts = now
                 _flat_index = _build_flat_index(stale)
@@ -351,19 +351,19 @@ def get_models_dev(
         except Exception:
             pass
 
-    # 5. 完全没有
+    # 5. None at all
     return {}
 
 
 def get_model_info(provider: str, model_id: str) -> Optional[ModelInfo]:
-    """查询指定 provider 下的模型信息
+    """Query model info under specified provider
 
     Args:
-        provider: provider id（如 "anthropic"）
-        model_id: 模型 id（如 "claude-sonnet-4-20250514"）
+        provider: provider id (e.g., "anthropic")
+        model_id: model id (e.g., "claude-sonnet-4-20250514")
 
     Returns:
-        ModelInfo 或 None
+        ModelInfo or None
     """
     data = get_models_dev()
     models = data.get(provider, [])
@@ -380,13 +380,13 @@ def search_models(
     provider: str = "",
     only_tools: bool = False,
 ) -> List[ModelInfo]:
-    """模糊搜索模型（按 id/name 匹配）
+    """Fuzzy search models (match by id/name)
 
     Args:
-        query: 关键词；空字符串返回前 limit 个
-        limit: 最多返回多少个
-        provider: 只返回指定 provider
-        only_tools: 只返回支持 tools 的模型
+        query: keyword; empty string returns first limit items
+        limit: maximum number to return
+        provider: only return specified provider
+        only_tools: only return models supporting tools
     """
     data = get_models_dev()
     results: List[ModelInfo] = []
@@ -404,19 +404,19 @@ def search_models(
                     continue
             results.append(m)
 
-    # 排序：tools-capable 优先，context_length 降序
+    # Sort: tools-capable first, context_length descending
     results.sort(key=lambda m: (not m.supports_tools, -m.context_length))
     return results[:limit]
 
 
 def list_provider_models(provider: str) -> List[str]:
-    """列出某 provider 下的所有模型 id
+    """List all model ids under a provider
 
     Args:
         provider: provider id
 
     Returns:
-        模型 id 列表
+        Model id list
     """
     data = get_models_dev()
     models = data.get(provider, [])
@@ -424,21 +424,21 @@ def list_provider_models(provider: str) -> List[str]:
 
 
 def list_providers() -> List[str]:
-    """列出 models.dev 中的所有 provider id"""
+    """List all provider ids in models.dev"""
     data = get_models_dev()
     return sorted(data.keys())
 
 
 def find_model(query: str) -> Optional[ModelInfo]:
-    """精确/前缀匹配一个模型
-
-    匹配优先级：
-      1. 完整 "provider/model_id" 匹配
-      2. 纯 model_id 精确匹配
-      3. 子串匹配（唯一命中时返回）
+    """Exact/prefix match for a model
+    
+    Match priority:
+      1. Full "provider/model_id" match
+      2. Pure model_id exact match
+      3. Substring match (returned when uniquely matched)
     """
     global _flat_index
-    # 确保索引已建
+    # Ensure index is built
     if _flat_index is None:
         get_models_dev()
 
@@ -448,19 +448,19 @@ def find_model(query: str) -> Optional[ModelInfo]:
     q = query.strip()
     ql = q.lower()
 
-    # 1. 完整匹配（含 provider 前缀）
+    # 1. Full match (with provider prefix)
     if q in _flat_index:
         return _flat_index[q]
 
-    # 2. 不含 provider 的 model_id 匹配
-    # (扁平索引中纯 model_id 可能被后面的 provider 覆盖，需要精确查找)
+    # 2. model_id match without provider
+    # (pure model_id in flat index may be overwritten by later provider, need exact search)
     data = get_models_dev()
     for prov_id, models in data.items():
         for m in models:
             if m.id == q:
                 return m
 
-    # 3. 子串匹配
+    # 3. Substring match
     hits = [m for key, m in _flat_index.items() if ql in key.lower()]
     if len(hits) == 1:
         return hits[0]

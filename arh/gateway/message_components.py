@@ -1,13 +1,13 @@
 """
-MessageChain 消息链系统
+MessageChain 消息链system
 
-参考 AstrBot 的 MessageChain 设计，将消息拆分为多个组件，
-支持纯文本、图片、@提及、回复、语音、文件等多种消息类型。
+参考 AstrBot 's MessageChain 设计，将消息split为多个component，
+support纯文本、图片、@提及、回复、语音、file等多种消息class型。
 
 核心设计：
-- BaseMessageComponent: 消息组件基类
-- Plain / Image / At / Reply / Record / File: 具体组件
-- MessageChain: 消息链容器，支持链式构建和文本提取
+- BaseMessageComponent: 消息component基class
+- Plain / Image / At / Reply / Record / File: 具体component
+- MessageChain: 消息链容器，support链式构建and文本提取
 """
 
 from dataclasses import dataclass, field
@@ -16,12 +16,12 @@ from typing import Any, Dict, List, Optional
 
 @dataclass
 class BaseMessageComponent:
-    """消息组件基类"""
+    """消息component基class"""
 
     type: str = "base"
 
     def to_dict(self) -> Dict[str, Any]:
-        """序列化为字典"""
+        """序column化为dict"""
         result = {"type": self.type}
         for k, v in self.__dict__.items():
             if k != "type":
@@ -31,19 +31,19 @@ class BaseMessageComponent:
 
 @dataclass
 class Plain(BaseMessageComponent):
-    """纯文本组件"""
+    """纯文本component"""
 
     type: str = "plain"
     text: str = ""
 
     def __post_init__(self):
         if not self.text:
-            raise ValueError("Plain 组件的 text 不能为空")
+            raise ValueError("Plain component's text not能为None")
 
 
 @dataclass
 class Image(BaseMessageComponent):
-    """图片组件"""
+    """图片component"""
 
     type: str = "image"
     url: str = ""
@@ -52,7 +52,7 @@ class Image(BaseMessageComponent):
 
 @dataclass
 class At(BaseMessageComponent):
-    """@提及组件"""
+    """@提及component"""
 
     type: str = "at"
     user_id: str = ""
@@ -61,7 +61,7 @@ class At(BaseMessageComponent):
 
 @dataclass
 class Reply(BaseMessageComponent):
-    """回复组件"""
+    """回复component"""
 
     type: str = "reply"
     message_id: str = ""
@@ -70,7 +70,7 @@ class Reply(BaseMessageComponent):
 
 @dataclass
 class Record(BaseMessageComponent):
-    """语音组件"""
+    """语音component"""
 
     type: str = "record"
     url: str = ""
@@ -79,14 +79,14 @@ class Record(BaseMessageComponent):
 
 @dataclass
 class File(BaseMessageComponent):
-    """文件组件"""
+    """filecomponent"""
 
     type: str = "file"
     url: str = ""
     name: str = ""
 
 
-# 组件类型注册表（用于反序列化）
+# componentclass型注册table（用于反序column化）
 _COMPONENT_TYPES = {
     "plain": Plain,
     "image": Image,
@@ -100,7 +100,7 @@ _COMPONENT_TYPES = {
 class MessageChain:
     """消息链
 
-    将一条消息拆解为多个组件的序列，支持富文本表示和链式构建。
+    将一条消息拆解为多个component's序column，support富文本table示and链式构建。
 
     用法：
         chain = MessageChain()
@@ -112,45 +112,45 @@ class MessageChain:
         self.components: List[BaseMessageComponent] = components or []
 
     def add_plain(self, text: str) -> "MessageChain":
-        """添加纯文本组件"""
+        """add纯文本component"""
         self.components.append(Plain(text=text))
         return self
 
     def add_image(self, url: str, path: str = "") -> "MessageChain":
-        """添加图片组件"""
+        """add图片component"""
         self.components.append(Image(url=url, path=path))
         return self
 
     def add_at(self, user_id: str, name: str = "") -> "MessageChain":
-        """添加@提及组件"""
+        """add@提及component"""
         self.components.append(At(user_id=user_id, name=name))
         return self
 
     def add_reply(self, message_id: str, sender_id: str = "") -> "MessageChain":
-        """添加回复组件"""
+        """add回复component"""
         self.components.append(Reply(message_id=message_id, sender_id=sender_id))
         return self
 
     def add_record(self, url: str, text: str = "") -> "MessageChain":
-        """添加语音组件"""
+        """add语音component"""
         self.components.append(Record(url=url, text=text))
         return self
 
     def add_file(self, url: str, name: str = "") -> "MessageChain":
-        """添加文件组件"""
+        """addfilecomponent"""
         self.components.append(File(url=url, name=name))
         return self
 
     def add_component(self, component: BaseMessageComponent) -> "MessageChain":
-        """添加任意组件"""
+        """add任意component"""
         self.components.append(component)
         return self
 
     def to_plain_text(self) -> str:
-        """提取消息链中的纯文本内容
+        """提cancel息链中's纯文本内容
 
-        将 Plain 组件拼接，At 组件格式化为 @name 或 @user_id，
-        其他组件忽略文本提取。
+        将 Plain component拼接，At componentformat化为 @name or @user_id，
+        其他componentignore文本提取。
         """
         parts = []
         for comp in self.components:
@@ -163,31 +163,31 @@ class MessageChain:
         return "".join(parts)
 
     def is_empty(self) -> bool:
-        """消息链是否为空"""
+        """消息链isnot为None"""
         return len(self.components) == 0
 
     def has_component_type(self, comp_type: str) -> bool:
-        """是否包含指定类型的组件"""
+        """isnot包含指定class型'scomponent"""
         return any(c.type == comp_type for c in self.components)
 
     def get_components_by_type(self, comp_type: str) -> List[BaseMessageComponent]:
-        """获取指定类型的所有组件"""
+        """get指定class型's所有component"""
         return [c for c in self.components if c.type == comp_type]
 
     def get_first(self, comp_type: str) -> Optional[BaseMessageComponent]:
-        """获取指定类型的第一个组件"""
+        """get指定class型's第一个component"""
         for c in self.components:
             if c.type == comp_type:
                 return c
         return None
 
     def to_dict_list(self) -> List[Dict[str, Any]]:
-        """序列化为字典列表"""
+        """序column化为dictcolumntable"""
         return [c.to_dict() for c in self.components]
 
     @classmethod
     def from_dict_list(cls, data: List[Dict[str, Any]]) -> "MessageChain":
-        """从字典列表反序列化"""
+        """fromdictcolumntable反序column化"""
         chain = cls()
         for item in data:
             comp_type = item.get("type", "")
@@ -202,7 +202,7 @@ class MessageChain:
 
     @classmethod
     def from_text(cls, text: str) -> "MessageChain":
-        """从纯文本创建消息链"""
+        """from纯文本create消息链"""
         chain = cls()
         if text:
             chain.add_plain(text)

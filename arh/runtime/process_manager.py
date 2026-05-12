@@ -1,14 +1,14 @@
 """
-进程管理器 — 后台 session 存储
+process管理器 — 后台 session 存储
 
-参考 OpenClaw 的 bash-tools.exec/process 设计：
-- exec 工具在命令超过 yieldMs 秒未结束时自动"背景化"，返回 session_id
-- LLM 后续通过 process 工具（poll/log/write/kill）与 session 交互
+参考 OpenClaw 's bash-tools.exec/process 设计：
+- exec toolincommand超ed yieldMs 秒未end时自动"背景化"，return session_id
+- LLM 后续通ed process tool（poll/log/write/kill）with session 交互
 
 设计简化：
 - 使用 asyncio.subprocess，Linux/macOS 优先（Windows 未测试）
-- 输出缓冲在内存，限制最大字符数（防爆内存）
-- 自动清理：session 结束后保留 N 分钟以便 poll，然后垃圾回收
+- output缓冲inmemory，限制最大字符数（防爆memory）
+- 自动清理：session end后保留 N 分钟以便 poll，然后垃圾回收
 """
 
 import asyncio
@@ -23,15 +23,15 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 
-# 每个 session 的输出缓冲上限（字符）
+# 每个 session 'soutput缓冲上限（字符）
 MAX_OUTPUT_CHARS = 200_000
-# session 完成后保留多久（秒）
+# session complete后保留多久（秒）
 RETAIN_AFTER_EXIT_SECONDS = 1800  # 30 分钟
 
 
 @dataclass
 class ProcessSession:
-    """后台进程 session"""
+    """后台process session"""
     session_id: str
     command: str
     workdir: str = ""
@@ -39,8 +39,8 @@ class ProcessSession:
     started_at: float = 0.0
     exited_at: Optional[float] = None
     exit_code: Optional[int] = None
-    output_buffer: str = ""  # stdout + stderr 合并
-    output_offset: int = 0   # 已返回给 LLM 的字节偏移
+    output_buffer: str = ""  # stdout + stderr merge
+    output_offset: int = 0   # 已return给 LLM 's字节偏移
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _drain_task: Optional[asyncio.Task] = None
     _stdin_closed: bool = False
@@ -67,16 +67,16 @@ class ProcessSession:
 
 
 class ProcessManager:
-    """后台进程管理器
+    """后台process管理器
 
     提供：
-    - spawn(): 启动一个进程，返回 session
-    - get(): 按 session_id 查找
-    - read_new_output(): 读取自上次读取以来的新输出
-    - write_stdin(): 向进程写入
-    - kill(): 终止进程
-    - list(): 列出所有 sessions
-    - gc(): 清理过期 session
+    - spawn(): start一个process，return session
+    - get(): 按 session_id find
+    - read_new_output(): read自上次read以来's新output
+    - write_stdin(): 向processwrite
+    - kill(): 终止process
+    - list(): column出所有 sessions
+    - gc(): 清理ed期 session
     """
 
     def __init__(self):
@@ -90,30 +90,30 @@ class ProcessManager:
         workdir: Optional[str] = None,
         env: Optional[Dict[str, str]] = None,
     ) -> ProcessSession:
-        """启动一个后台 shell 进程
+        """start一个后台 shell process
 
         Args:
-            command: shell 命令（通过 /bin/sh -c 执行）
-            workdir: 工作目录
-            env: 环境变量字典（会与当前环境合并）
+            command: shell command（通ed /bin/sh -c execute）
+            workdir: 工作directory
+            env: 环境变量dict（会withwhen前环境merge）
 
         Returns:
-            ProcessSession（process 字段为已创建的 subprocess）
+            ProcessSession（process field为已create's subprocess）
         """
         session_id = f"proc-{uuid.uuid4().hex[:8]}"
 
-        # 环境变量合并
+        # 环境变量merge
         full_env = dict(os.environ)
         if env:
             full_env.update(env)
 
-        # 工作目录
+        # 工作directory
         cwd = workdir if workdir and os.path.isdir(workdir) else None
 
         proc = await asyncio.create_subprocess_shell(
             command,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,  # stderr 合并到 stdout
+            stderr=asyncio.subprocess.STDOUT,  # stderr mergeto stdout
             stdin=asyncio.subprocess.PIPE,
             cwd=cwd,
             env=full_env,
@@ -127,7 +127,7 @@ class ProcessManager:
             started_at=time.time(),
         )
 
-        # 启动后台 drain 协程：持续读取 stdout 到缓冲区
+        # start后台 drain 协程：持续read stdout to缓冲区
         session._drain_task = asyncio.create_task(self._drain_output(session))
 
         self._sessions[session_id] = session
@@ -135,7 +135,7 @@ class ProcessManager:
         return session
 
     async def _drain_output(self, session: ProcessSession) -> None:
-        """后台协程：持续读取 process.stdout 到 session.output_buffer"""
+        """后台协程：持续read process.stdout to session.output_buffer"""
         proc = session.process
         if proc is None or proc.stdout is None:
             return
@@ -148,14 +148,14 @@ class ProcessManager:
                 text = chunk.decode("utf-8", errors="replace")
                 async with session._lock:
                     session.output_buffer += text
-                    # 防爆内存：超过上限时从头截断
+                    # 防爆memory：超ed上限时from头截断
                     if len(session.output_buffer) > MAX_OUTPUT_CHARS:
                         overflow = len(session.output_buffer) - MAX_OUTPUT_CHARS
                         session.output_buffer = session.output_buffer[overflow:]
-                        # 同步调整 offset（避免返回已截断的数据）
+                        # sync调整 offset（避免return已截断's数据）
                         session.output_offset = max(0, session.output_offset - overflow)
         except Exception as e:
-            logger.debug(f"[ProcessManager] drain 异常 {session.session_id}: {e}")
+            logger.debug(f"[ProcessManager] drain exception {session.session_id}: {e}")
 
         # 等 process 退出
         try:
@@ -175,7 +175,7 @@ class ProcessManager:
         return self._sessions.get(session_id)
 
     def list(self) -> List[Dict[str, any]]:
-        """列出所有 sessions 的快照（按启动时间倒序）"""
+        """column出所有 sessions 's快照（按starttime倒序）"""
         sessions = sorted(
             self._sessions.values(),
             key=lambda s: s.started_at,
@@ -189,26 +189,26 @@ class ProcessManager:
         max_bytes: int = 8000,
         wait_timeout: float = 0.0,
     ) -> Dict[str, any]:
-        """读取 session 自上次读取后的新输出
+        """read session 自上次read后's新output
 
         Args:
             session_id: session id
-            max_bytes: 最多返回字符数
-            wait_timeout: 若当前无新输出，等待最多这么多秒（支持阻塞式 poll）
+            max_bytes: 最多return字符数
+            wait_timeout: 若when前无新output，wait最多这么多秒（support阻塞式 poll）
 
         Returns:
             {
-                "output": 新输出字符串,
-                "is_running": 是否还在运行,
+                "output": 新outputstring,
+                "is_running": isnot还inrun,
                 "exit_code": 若已退出则为 int,
-                "offset": 当前累计 offset,
+                "offset": when前累计 offset,
             }
         """
         session = self._sessions.get(session_id)
         if session is None:
-            return {"error": f"session {session_id} 不存在"}
+            return {"error": f"session {session_id} not存in"}
 
-        # 支持 wait: 等待新输出或进程退出
+        # support wait: wait新outputorprocess退出
         if wait_timeout > 0:
             deadline = time.time() + wait_timeout
             while time.time() < deadline:
@@ -238,16 +238,16 @@ class ProcessManager:
         data: str,
         close_after: bool = False,
     ) -> Dict[str, any]:
-        """向 session 的 stdin 写入数据"""
+        """向 session 's stdin write数据"""
         session = self._sessions.get(session_id)
         if session is None:
-            return {"error": f"session {session_id} 不存在"}
+            return {"error": f"session {session_id} not存in"}
         if not session.is_running:
-            return {"error": "session 已退出，无法写入"}
+            return {"error": "session 已退出，无法write"}
         if session._stdin_closed:
-            return {"error": "stdin 已关闭"}
+            return {"error": "stdin 已close"}
         if session.process is None or session.process.stdin is None:
-            return {"error": "stdin 不可用"}
+            return {"error": "stdin not可用"}
 
         try:
             session.process.stdin.write(data.encode("utf-8"))
@@ -260,14 +260,14 @@ class ProcessManager:
             return {"error": str(e)}
 
     async def kill(self, session_id: str, signal_name: str = "TERM") -> Dict[str, any]:
-        """终止 session 进程"""
+        """终止 session process"""
         session = self._sessions.get(session_id)
         if session is None:
-            return {"error": f"session {session_id} 不存在"}
+            return {"error": f"session {session_id} not存in"}
         if not session.is_running:
             return {"ok": True, "note": "session 已退出"}
         if session.process is None:
-            return {"error": "process 不可用"}
+            return {"error": "process not可用"}
 
         try:
             if signal_name.upper() in ("KILL", "SIGKILL"):
@@ -276,12 +276,12 @@ class ProcessManager:
                 session.process.terminate()
             return {"ok": True, "signal": signal_name}
         except ProcessLookupError:
-            return {"ok": True, "note": "process 已不存在"}
+            return {"ok": True, "note": "process 已not存in"}
         except Exception as e:
             return {"error": str(e)}
 
     async def wait_for_exit(self, session_id: str, timeout: float) -> bool:
-        """等待 session 退出，超时返回 False"""
+        """wait session 退出，timeoutreturn False"""
         session = self._sessions.get(session_id)
         if session is None:
             return False
@@ -296,7 +296,7 @@ class ProcessManager:
     # ---- 清理 ----
 
     def gc(self) -> int:
-        """清理已退出超过 RETAIN_AFTER_EXIT_SECONDS 的 session"""
+        """清理已退出超ed RETAIN_AFTER_EXIT_SECONDS 's session"""
         now = time.time()
         to_remove = [
             sid for sid, s in self._sessions.items()
@@ -309,8 +309,8 @@ class ProcessManager:
         return len(to_remove)
 
     async def shutdown(self) -> None:
-        """关闭所有 session（应用停止时调用）"""
-        logger.info(f"[ProcessManager] 关闭 {len(self._sessions)} 个 session")
+        """close所有 session（应用stop时call）"""
+        logger.info(f"[ProcessManager] close {len(self._sessions)} 个 session")
         for sid, session in list(self._sessions.items()):
             if session.is_running and session.process:
                 try:
@@ -325,5 +325,5 @@ class ProcessManager:
                     pass
 
 
-# 全局实例
+# globalinstance
 process_manager = ProcessManager()

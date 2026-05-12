@@ -1,8 +1,8 @@
 """
-resume 工具 — 从 checkpoint 恢复中断的任务
+resume tool — from checkpoint resumeinterrupt'stask
 
-用户/Agent 可以列出最近的检查点并选择恢复一个 task，
-让 Agent 从快照状态继续执行（messages 已恢复，max_turns 重新计数）。
+用户/Agent 可以column出最近'scheck点并选择resume一个 task，
+让 Agent from快照statuscontinueexecute（messages 已resume，max_turns 重新计数）。
 """
 
 from typing import Any, Dict
@@ -14,12 +14,12 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "从已保存的 checkpoint 恢复一个被中断的任务，让 Agent 从中断点继续执行。\n"
+    "from已save's checkpoint resume一个被interrupt'stask，让 Agent frominterrupt点continueexecute。\n"
     "动作：\n"
-    "- action='list': 列出最近的检查点（含 task_id、turn、保存时间）\n"
-    "- action='resume' + task_id: 恢复指定 task 的执行（使用上次保存的 messages 续跑）\n"
-    "- action='delete' + task_id: 删除某个 checkpoint\n"
-    "\n典型场景：长任务执行中网络中断/重启后，用户用 /resume <task_id> 让 Agent 接着干。"
+    "- action='list': column出最近'scheck点（含 task_id、turn、savetime）\n"
+    "- action='resume' + task_id: resume指定 task 'sexecute（使用上次save's messages 续跑）\n"
+    "- action='delete' + task_id: delete某个 checkpoint\n"
+    "\n典型场景：长taskexecute中网络interrupt/重启后，用户用 /resume <task_id> 让 Agent 接ing干。"
 )
 
 
@@ -41,15 +41,15 @@ class ResumeTaskTool(BaseTool):
                 "action": {
                     "type": "string",
                     "enum": ["list", "resume", "delete"],
-                    "description": "操作类型",
+                    "description": "操作class型",
                 },
                 "task_id": {
                     "type": "integer",
-                    "description": "任务 ID（resume/delete 必需）",
+                    "description": "task ID（resume/delete 必需）",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "list 返回数量（默认 20）",
+                    "description": "list returncount（默认 20）",
                 },
             },
             "required": ["action"],
@@ -62,7 +62,7 @@ class ResumeTaskTool(BaseTool):
         return 300.0  # resume 可能跑很长
 
     def get_display_summary(self) -> str:
-        return "恢复中断的任务"
+        return "resumeinterrupt'stask"
 
     async def execute(self, **kwargs) -> ToolResult:
         action = self._require_str(kwargs, "action", "action")
@@ -76,7 +76,7 @@ class ResumeTaskTool(BaseTool):
             limit = self._optional_int(kwargs, "limit", default=20, min_val=1, max_val=100)
             recent = checkpoint_store.list_recent(limit=limit)
             if not recent:
-                return ToolResult.ok("当前没有可恢复的 checkpoint", data={"checkpoints": []})
+                return ToolResult.ok("when前没有可resume's checkpoint", data={"checkpoints": []})
             lines = [f"最近 {len(recent)} 个 checkpoint:"]
             for r in recent:
                 lines.append(
@@ -92,27 +92,27 @@ class ResumeTaskTool(BaseTool):
         # 其余 action 需要 task_id
         task_id = kwargs.get("task_id")
         if task_id is None or not isinstance(task_id, int):
-            return ToolResult.input_error("task_id 必填且必须是整数", param="task_id")
+            return ToolResult.input_error("task_id 必填且requiredisinteger", param="task_id")
 
         # ---- delete ----
         if action == "delete":
             ok = checkpoint_store.delete(task_id)
             if not ok:
-                return ToolResult.not_found_error(f"checkpoint task_id={task_id} 不存在")
-            return ToolResult.ok(f"✓ 已删除 checkpoint task_id={task_id}")
+                return ToolResult.not_found_error(f"checkpoint task_id={task_id} not存in")
+            return ToolResult.ok(f"✓ 已delete checkpoint task_id={task_id}")
 
         # ---- resume ----
         if action == "resume":
             from arh.runtime.current import get_current_runtime
             runtime = get_current_runtime()
             if runtime is None:
-                return ToolResult.internal_error("无当前 Runtime 上下文，无法 resume")
+                return ToolResult.internal_error("无when前 Runtime 上下文，无法 resume")
 
             try:
-                logger.info(f"[resume_task] 从 checkpoint task_id={task_id} 恢复")
+                logger.info(f"[resume_task] from checkpoint task_id={task_id} resume")
                 response = await runtime.resume(task_id)
             except Exception as e:
-                logger.error(f"[resume_task] 失败: {e}", exc_info=True)
+                logger.error(f"[resume_task] failed: {e}", exc_info=True)
                 return ToolResult.internal_error(str(e))
 
             if response.is_error:
@@ -127,4 +127,4 @@ class ResumeTaskTool(BaseTool):
                 },
             )
 
-        return ToolResult.input_error(f"未实现的 action: {action}")
+        return ToolResult.input_error(f"未实现's action: {action}")

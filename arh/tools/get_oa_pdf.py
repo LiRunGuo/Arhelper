@@ -1,8 +1,8 @@
 """
-开放获取 PDF 查找工具
+开放get PDF findtool
 
-查询论文的 OA 状态和免费 PDF URL。
-优先使用 Unpaywall，回退到 S2 的 openAccessPdf。
+查询论文's OA statusand免费 PDF URL。
+优先使用 Unpaywall，回退to S2 's openAccessPdf。
 """
 
 from typing import Any, Dict
@@ -13,9 +13,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "查找论文的免费 PDF 下载链接。"
-    "输入论文的 DOI 或 Arxiv 链接，返回开放获取状态和 PDF URL。"
-    "当用户想「免费下载这篇论文」「找到 PDF 全文」时使用此工具。"
+    "find论文's免费 PDF 下载链接。"
+    "input论文's DOI or Arxiv 链接，return开放getstatusand PDF URL。"
+    "when用户想「免费下载这篇论文」「找to PDF 全文」时使用此tool。"
 )
 
 
@@ -36,7 +36,7 @@ class GetOaPdfTool(BaseTool):
             "properties": {
                 "paper_id": {
                     "type": "string",
-                    "description": "论文标识符，DOI（如 10.xxxx/yyyy）或 Arxiv URL/ID",
+                    "description": "论文标识符，DOI（如 10.xxxx/yyyy）or Arxiv URL/ID",
                 },
             },
             "required": ["paper_id"],
@@ -46,7 +46,7 @@ class GetOaPdfTool(BaseTool):
         return 15.0
 
     def get_display_summary(self) -> str:
-        return "查找免费 PDF"
+        return "find免费 PDF"
 
     def is_read_only(self) -> bool:
         return True
@@ -58,18 +58,18 @@ class GetOaPdfTool(BaseTool):
         doi = self._extract_doi(paper_id)
         arxiv_id = self._extract_arxiv_id(paper_id)
 
-        # 1. 优先用 Unpaywall（如果有 DOI）
+        # 1. 优先用 Unpaywall（if有 DOI）
         if doi:
             result = await self._query_unpaywall(doi)
             if result:
                 return result
 
-        # 2. 回退到 S2 的 openAccessPdf
+        # 2. 回退to S2 's openAccessPdf
         result = await self._query_s2(doi, arxiv_id, paper_id)
         if result:
             return result
 
-        # 3. Arxiv 的 PDF URL
+        # 3. Arxiv 's PDF URL
         if arxiv_id:
             return ToolResult.ok(
                 output=f"Arxiv 论文可直接下载 PDF",
@@ -81,17 +81,17 @@ class GetOaPdfTool(BaseTool):
                 },
             )
 
-        return ToolResult.ok(f"未找到「{paper_id}」的免费 PDF。可能该论文不是开放获取。")
+        return ToolResult.ok(f"未找to「{paper_id}」's免费 PDF。可能该论文notis开放get。")
 
     async def _query_unpaywall(self, doi: str) -> ToolResult | None:
-        """通过 Unpaywall 查询"""
+        """通ed Unpaywall 查询"""
         try:
             from arh.research.unpaywall_client import get_unpaywall_client
             uw = get_unpaywall_client()
             result = await uw.get_oa_status(doi)
             if result and result.get("is_oa"):
                 return ToolResult.ok(
-                    output=f"该论文为开放获取（{result['oa_status']}）",
+                    output=f"该论文为开放get（{result['oa_status']}）",
                     data={
                         "paper_id": doi,
                         "is_oa": True,
@@ -102,11 +102,11 @@ class GetOaPdfTool(BaseTool):
         except ImportError:
             pass
         except Exception as e:
-            logger.debug(f"Unpaywall 查询失败: {e}")
+            logger.debug(f"Unpaywall 查询failed: {e}")
         return None
 
     async def _query_s2(self, doi: str, arxiv_id: str, paper_id: str) -> ToolResult | None:
-        """通过 S2 查询 OA PDF"""
+        """通ed S2 查询 OA PDF"""
         try:
             from arh.research.s2_client import get_s2_client
             s2 = get_s2_client()
@@ -121,7 +121,7 @@ class GetOaPdfTool(BaseTool):
             paper = await s2.get_paper(pid, fields="openAccessPdf,title")
             if paper and paper.get("oa_pdf_url"):
                 return ToolResult.ok(
-                    output=f"该论文有开放获取 PDF",
+                    output=f"该论文有开放get PDF",
                     data={
                         "paper_id": paper_id,
                         "is_oa": True,
@@ -133,7 +133,7 @@ class GetOaPdfTool(BaseTool):
         except ImportError:
             pass
         except Exception as e:
-            logger.debug(f"S2 OA 查询失败: {e}")
+            logger.debug(f"S2 OA 查询failed: {e}")
         return None
 
     @staticmethod

@@ -1,9 +1,9 @@
 """
-引用格式导出工具
+引用format导出tool
 
-将论文元数据导出为 BibTeX/RIS/APA/MLA 格式，
-优先通过 Crossref Content Negotiation 获取权威格式，
-回退到本地模板组装。
+将论文元数据导出为 BibTeX/RIS/APA/MLA format，
+优先通ed Crossref Content Negotiation get权威format，
+回退to本地模板组装。
 """
 
 from typing import Any, Dict
@@ -14,9 +14,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "将论文导出为引用格式（BibTeX/RIS/APA/MLA）。"
-    "输入论文的 DOI 或 Arxiv ID，返回标准引用格式文本。"
-    "当用户需要「导出引用」「生成参考文献」「复制 BibTeX」时使用此工具。"
+    "将论文导出为引用format（BibTeX/RIS/APA/MLA）。"
+    "input论文's DOI or Arxiv ID，return标准引用format文本。"
+    "when用户需要「导出引用」「generate参考文献」「复制 BibTeX」时使用此tool。"
 )
 
 # Crossref Content Negotiation MIME types
@@ -45,11 +45,11 @@ class ExportCitationTool(BaseTool):
             "properties": {
                 "paper_id": {
                     "type": "string",
-                    "description": "论文标识符，DOI（如 10.xxxx/yyyy）或 Arxiv ID",
+                    "description": "论文标识符，DOI（如 10.xxxx/yyyy）or Arxiv ID",
                 },
                 "format": {
                     "type": "string",
-                    "description": "导出格式: bibtex(默认), ris, apa, mla",
+                    "description": "导出format: bibtex(默认), ris, apa, mla",
                     "enum": ["bibtex", "ris", "apa", "mla"],
                 },
             },
@@ -60,7 +60,7 @@ class ExportCitationTool(BaseTool):
         return 15.0
 
     def get_display_summary(self) -> str:
-        return "导出引用格式"
+        return "导出引用format"
 
     def is_read_only(self) -> bool:
         return True
@@ -70,39 +70,39 @@ class ExportCitationTool(BaseTool):
         fmt = self._optional_str(kwargs, "format") or "bibtex"
 
         if fmt not in _FORMAT_MAP:
-            return ToolResult.input_error(f"不支持的格式: {fmt}，可选: bibtex, ris, apa, mla")
+            return ToolResult.input_error(f"notsupport'sformat: {fmt}，optional: bibtex, ris, apa, mla")
 
-        # 提取 DOI 和 Arxiv ID
+        # 提取 DOI and Arxiv ID
         doi = self._extract_doi(paper_id)
         arxiv_id = self._extract_arxiv_id(paper_id)
 
-        # 如果没有 DOI 但有 Arxiv ID，构造 Arxiv DOI（Crossref 可识别）
+        # if没有 DOI 但有 Arxiv ID，构造 Arxiv DOI（Crossref 可识别）
         if not doi and arxiv_id:
             doi = f"10.48550/arXiv.{arxiv_id}"
 
-        # 1. 优先通过 Crossref Content Negotiation（需 DOI）
+        # 1. 优先通ed Crossref Content Negotiation（需 DOI）
         if doi:
             result_text = await self._crossref_negotiate(doi, fmt)
             if result_text:
                 return ToolResult.ok(
-                    output=f"已导出 {fmt.upper()} 格式引用",
+                    output=f"已导出 {fmt.upper()} format引用",
                     data={"format": fmt, "doi": doi, "citation": result_text},
                 )
 
-        # 2. 回退：S2 获取元数据 + 本地模板组装
+        # 2. 回退：S2 get元数据 + 本地模板组装
         if doi or arxiv_id:
             result_text = await self._build_from_metadata(doi, arxiv_id, fmt)
             if result_text:
                 pid = doi or f"ARXIV:{arxiv_id}"
                 return ToolResult.ok(
-                    output=f"已导出 {fmt.upper()} 格式引用（本地组装）",
+                    output=f"已导出 {fmt.upper()} format引用（本地组装）",
                     data={"format": fmt, "paper_id": pid, "citation": result_text},
                 )
 
-        return ToolResult.ok(f"无法导出「{paper_id}」的引用格式。请提供有效的 DOI 或 Arxiv ID。")
+        return ToolResult.ok(f"无法导出「{paper_id}」's引用format。请提供有效's DOI or Arxiv ID。")
 
     async def _crossref_negotiate(self, doi: str, fmt: str) -> str:
-        """通过 Crossref Content Negotiation 获取引用格式"""
+        """通ed Crossref Content Negotiation get引用format"""
         import httpx
         mime = _FORMAT_MAP.get(fmt, "application/x-bibtex")
         url = f"https://api.crossref.org/works/{doi}/transform"
@@ -112,11 +112,11 @@ class ExportCitationTool(BaseTool):
                 if resp.status_code == 200:
                     return resp.text.strip()
         except Exception as e:
-            logger.debug(f"Crossref negotiate 失败: {e}")
+            logger.debug(f"Crossref negotiate failed: {e}")
         return ""
 
     async def _build_from_metadata(self, doi: str, arxiv_id: str, fmt: str) -> str:
-        """从 S2/OpenAlex/Arxiv 元数据本地组装引用格式"""
+        """from S2/OpenAlex/Arxiv 元数据本地组装引用format"""
         meta = {}
 
         # 1. 尝试 S2
@@ -135,7 +135,7 @@ class ExportCitationTool(BaseTool):
         except Exception:
             pass
 
-        # 2. S2 失败则尝试 OpenAlex
+        # 2. S2 failed则尝试 OpenAlex
         if not meta.get("title"):
             try:
                 from arh.research.openalex_client import get_openalex_client
@@ -148,7 +148,7 @@ class ExportCitationTool(BaseTool):
                         filters={"ids.openalex": f"https://openalex.org/W{arxiv_id}"},
                     )
                     if not results:
-                        # 回退到标题搜索
+                        # 回退totitlesearch
                         results = await oa.search_works(query=f"arxiv {arxiv_id}", limit=1)
                 elif doi:
                     results = await oa.search_works(query=doi, limit=1)
@@ -163,7 +163,7 @@ class ExportCitationTool(BaseTool):
             except Exception:
                 pass
 
-        # 3. 最终回退：直接从 Arxiv 页面解析元数据
+        # 3. 最终回退：直接from Arxiv 页面parse元数据
         if not meta.get("title") and arxiv_id:
             try:
                 import httpx
@@ -269,23 +269,23 @@ class ExportCitationTool(BaseTool):
     @staticmethod
     def _extract_doi(text: str) -> str:
         import re
-        # 匹配 DOI，允许路径中含 / 和 . ，排除末尾标点
+        # 匹配 DOI，允许path中含 / and . ，排除末尾标点
         match = re.search(r'(10\.\d{4,}/[^\s,;!?)]+)', text)
-        # 去掉末尾可能捕获的标点
+        # 去掉末尾可能catch's标点
         doi = match.group(1).rstrip('.') if match else ""
         return doi
 
     @staticmethod
     def _extract_arxiv_id(text: str) -> str:
         import re
-        # 新格式: 2401.12345 (4位.4-5位)
+        # 新format: 2401.12345 (4位.4-5位)
         match = re.search(r'(\d{4}\.\d{4,5}(?:v\d+)?)', text)
         if match:
             return match.group(1)
-        # 旧格式: cs.AI/0701001 (category/7digits)
+        # 旧format: cs.AI/0701001 (category/7digits)
         match = re.search(r'([a-z]+\.[A-Z]+/\d{7}(?:v\d+)?)', text, re.IGNORECASE)
         if match:
             return match.group(1)
-        # 旧格式无子分类: hep-th/9901001
+        # 旧format无子分class: hep-th/9901001
         match = re.search(r'([a-z]+-[a-z]+/\d{7}(?:v\d+)?)', text, re.IGNORECASE)
         return match.group(1) if match else ""

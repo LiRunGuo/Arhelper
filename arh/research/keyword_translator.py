@@ -1,15 +1,15 @@
 """
-中英学术术语翻译器
+Chinese-English Academic Term Translator
 
-将中文查询中的学术术语自动替换为英文，
-提高 S2/OpenAlex/DBLP 等英文搜索 API 的召回率。
+Automatically replaces Chinese academic terms in queries with English equivalents,
+improving recall rate for English search APIs like S2/OpenAlex/DBLP.
 """
 
 from typing import Dict, List, Tuple
 
-# 中 → 英 学术术语映射（50+ 术语）
+# Chinese to English academic term mapping (50+ terms)
 CHINESE_ENGLISH_TERMS: Dict[str, str] = {
-    # AI 核心领域
+    # AI Core Areas
     "大语言模型": "large language model",
     "大模型": "foundation model",
     "语言模型": "language model",
@@ -72,7 +72,7 @@ CHINESE_ENGLISH_TERMS: Dict[str, str] = {
     "扩散模型": "diffusion model",
     "生成对抗网络": "generative adversarial network",
 
-    # 系统/网络
+    # Systems/Networks
     "分布式系统": "distributed systems",
     "图神经网络": "graph neural network",
     "知识图谱": "knowledge graph",
@@ -83,20 +83,20 @@ CHINESE_ENGLISH_TERMS: Dict[str, str] = {
     "物联网": "Internet of Things",
     "区块链": "blockchain",
 
-    # 安全/隐私
+    # Security/Privacy
     "对抗攻击": "adversarial attack",
     "差分隐私": "differential privacy",
     "联邦隐私": "federated privacy",
     "模型安全": "model security",
     "后门攻击": "backdoor attack",
 
-    # 机器人
+    # Robotics
     "机器人": "robotics",
     "自动驾驶": "autonomous driving",
     "路径规划": "path planning",
     "强化学习智能体": "reinforcement learning agent",
 
-    # 理论
+    # Theory
     "优化算法": "optimization algorithm",
     "凸优化": "convex optimization",
     "概率图模型": "probabilistic graphical model",
@@ -104,7 +104,7 @@ CHINESE_ENGLISH_TERMS: Dict[str, str] = {
     "因果推断": "causal inference",
     "统计学习": "statistical learning",
 
-    # 数据
+    # Data
     "数据增强": "data augmentation",
     "数据挖掘": "data mining",
     "特征工程": "feature engineering",
@@ -114,21 +114,21 @@ CHINESE_ENGLISH_TERMS: Dict[str, str] = {
 
 
 def translate_chinese_keywords(query: str) -> str:
-    """将中文查询中的学术术语翻译为英文
+    """Translate Chinese academic terms in a query to English
 
-    保留原始中文，追加英文术语。例如：
-    "大语言模型推理优化" → "大语言模型推理优化 large language model"
-    自动去重：如果"大语言模型"已匹配，不再追加"语言模型"的翻译。
+    Preserve original Chinese, append English terms. Example:
+    "大语言模型推理优化" -> "大语言模型推理优化 large language model"
+    Automatic deduplication: if "大语言模型" already matched, don't append "语言模型" translation.
     """
-    # 按中文关键词长度降序排列，优先匹配长词
+    # Sort by Chinese keyword length descending, prioritize matching longer terms
     sorted_terms = sorted(CHINESE_ENGLISH_TERMS.items(), key=lambda x: len(x[0]), reverse=True)
 
     extra_terms = []
-    matched_cn = set()  # 已匹配的中文术语
+    matched_cn = set()  # Already matched Chinese terms
 
     for cn, en in sorted_terms:
         if cn in query and en not in query:
-            # 检查是否已被更长的中文术语包含
+            # Check if already included by a longer Chinese term
             if any(cn != longer and cn in longer and longer in query for longer in matched_cn):
                 continue
             extra_terms.append(en)
@@ -140,10 +140,10 @@ def translate_chinese_keywords(query: str) -> str:
 
 
 def extract_bilingual_keywords(query: str) -> Tuple[str, str]:
-    """提取双语关键词
+    """Extract bilingual keywords
 
     Returns:
-        (chinese_part, english_part) — 分别是中文和英文关键词
+        (chinese_part, english_part) — Chinese and English keywords respectively
     """
     chinese_terms = []
     english_terms = []

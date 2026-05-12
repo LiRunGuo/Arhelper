@@ -1,9 +1,9 @@
 """
-网络搜索工具
+网络searchtool
 
-通过 DuckDuckGo 搜索引擎获取网络信息。
-支持系统代理（http_proxy/https_proxy 环境变量）。
-优先使用 ddgs 包（新版），回退到 duckduckgo_search 包（旧版）。
+通ed DuckDuckGo search引擎get网络info。
+supportsystem代理（http_proxy/https_proxy 环境变量）。
+优先使用 ddgs 包（新版），回退to duckduckgo_search 包（旧版）。
 """
 
 import os
@@ -16,7 +16,7 @@ logger = get_logger(__name__)
 
 
 def _get_proxy_url() -> str:
-    """从环境变量获取代理 URL"""
+    """from环境变量get代理 URL"""
     return os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or ""
 
 
@@ -34,16 +34,16 @@ def _import_ddgs():
         return None
 
 
-_DESC = "搜索互联网获取信息。当用户询问实时信息、新闻或需要从网上获取资料时使用。"
+_DESC = "search互联网getinfo。when用户询问实时info、新闻or需要from网上get资料时使用。"
 
 
 class WebSearchTool(BaseTool):
     concurrency_class = "parallel_safe"
 
-    """网络搜索工具
+    """网络searchtool
 
-    使用 DuckDuckGo 搜索引擎搜索互联网信息。
-    支持系统代理。
+    使用 DuckDuckGo search引擎search互联网info。
+    supportsystem代理。
     """
 
     @property
@@ -60,11 +60,11 @@ class WebSearchTool(BaseTool):
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "搜索查询词",
+                    "description": "search查询词",
                 },
                 "num_results": {
                     "type": "integer",
-                    "description": "返回结果数量，默认5",
+                    "description": "return结果count，默认5",
                 },
             },
             "required": ["query"],
@@ -74,15 +74,15 @@ class WebSearchTool(BaseTool):
         return 30.0
 
     def get_display_summary(self) -> str:
-        return "DuckDuckGo 网络搜索"
+        return "DuckDuckGo 网络search"
 
     async def execute(self, **kwargs) -> ToolResult:
-        query = self._require_str(kwargs, "query", "搜索查询词")
+        query = self._require_str(kwargs, "query", "search查询词")
         num_results = self._optional_int(kwargs, "num_results", default=5, min_val=1, max_val=20)
 
         DDGS = _import_ddgs()
         if DDGS is None:
-            return ToolResult.input_error("网络搜索需要安装搜索库: pip install ddgs")
+            return ToolResult.input_error("网络search需要安装search库: pip install ddgs")
 
         try:
             proxy_url = _get_proxy_url()
@@ -100,12 +100,12 @@ class WebSearchTool(BaseTool):
                     })
 
             if not results:
-                return ToolResult.ok(f"未找到与「{query}」相关的结果")
+                return ToolResult.ok(f"未找towith「{query}」相关's结果")
 
             return ToolResult.ok(
-                output=f"搜索「{query}」找到 {len(results)} 条结果",
+                output=f"search「{query}」找to {len(results)} 条结果",
                 data={"query": query, "results": results},
             )
         except Exception as e:
-            logger.error(f"网络搜索工具执行失败: {e}", exc_info=True)
+            logger.error(f"网络searchtoolexecutefailed: {e}", exc_info=True)
             return ToolResult.internal_error(str(e))

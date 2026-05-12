@@ -1,10 +1,10 @@
 """
-glob 工具 — 文件路径模式匹配
+glob tool - file path pattern matching
 
-参考 Claude Code 的 Glob 工具：
-- 支持 ** 递归 / * 通配
-- 按修改时间倒序返回
-- 受 fs_policy 限制
+Reference Claude Code's Glob tool:
+- Supports ** recursive / * wildcard
+- Returns results sorted by modification time (newest first)
+- Restricted by fs_policy
 """
 
 import glob as glob_mod
@@ -18,12 +18,12 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "按 glob 模式查找文件路径，按修改时间倒序返回。\n"
-    "示例 pattern：\n"
-    "  - '**/*.py'        匹配所有 Python 文件\n"
+    "按 glob modefindfilepath，按修改time倒序return。\n"
+    "Example pattern：\n"
+    "  - '**/*.py'        匹配所有 Python file\n"
     "  - 'src/**/*.tsx'   匹配 src 下所有 tsx\n"
     "  - 'tests/test_*.py' 匹配 tests 下 test_ 开头\n"
-    "默认在 workspace 根目录搜索；用 path 参数指定子目录。"
+    "默认in workspace 根directorysearch；用 path parameter指定子directory。"
 )
 
 
@@ -44,15 +44,15 @@ class GlobTool(BaseTool):
             "properties": {
                 "pattern": {
                     "type": "string",
-                    "description": "glob 模式（如 '**/*.py'）",
+                    "description": "glob mode（如 '**/*.py'）",
                 },
                 "path": {
                     "type": "string",
-                    "description": "搜索起始目录（可选，默认 workspace 根）",
+                    "description": "search起始directory（optional，默认 workspace 根）",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "返回结果数量上限（默认 200）",
+                    "description": "return结果count上限（默认 200）",
                 },
             },
             "required": ["pattern"],
@@ -65,7 +65,7 @@ class GlobTool(BaseTool):
         return 30.0
 
     def get_display_summary(self) -> str:
-        return "按模式查找文件"
+        return "按modefindfile"
 
     async def execute(self, **kwargs) -> ToolResult:
         pattern = self._require_str(kwargs, "pattern", "pattern")
@@ -79,16 +79,16 @@ class GlobTool(BaseTool):
             return ToolResult.input_error(str(e), param="path")
 
         if not os.path.isdir(search_root):
-            return ToolResult.input_error(f"path 不是目录: {search_root}", param="path")
+            return ToolResult.input_error(f"path notisdirectory: {search_root}", param="path")
 
         # 拼接 pattern
         full_pattern = os.path.join(search_root, pattern)
         try:
             matches = glob_mod.glob(full_pattern, recursive=True)
         except Exception as e:
-            return ToolResult.internal_error(f"glob 失败: {e}")
+            return ToolResult.internal_error(f"glob failed: {e}")
 
-        # 过滤掉目录
+        # filter掉directory
         files = [m for m in matches if os.path.isfile(m)]
 
         # 按 mtime 倒序
@@ -102,11 +102,11 @@ class GlobTool(BaseTool):
 
         if not files:
             return ToolResult.ok(
-                f"未找到匹配 '{pattern}' 的文件 (在 {search_root})",
+                f"未找to匹配 '{pattern}' 'sfile (in {search_root})",
                 data={"pattern": pattern, "count": 0, "files": []},
             )
 
-        # 显示用相对路径
+        # display用相对path
         rel_files = []
         for f in files:
             try:
@@ -114,10 +114,10 @@ class GlobTool(BaseTool):
             except ValueError:
                 rel_files.append(f)
 
-        output_lines = [f"找到 {len(files)} 个匹配文件:"]
+        output_lines = [f"找to {len(files)} 个匹配file:"]
         output_lines.extend(f"  {p}" for p in rel_files)
         if truncated:
-            output_lines.append(f"... (已截断到 {limit}，更多结果未显示)")
+            output_lines.append(f"... (ed截断to {limit}，更多结果未display)")
 
         return ToolResult.ok(
             output="\n".join(output_lines),

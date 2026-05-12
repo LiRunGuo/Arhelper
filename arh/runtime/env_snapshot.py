@@ -1,14 +1,14 @@
 """
-EnvSnapshot — 启动时环境探测，注入 system prompt
+EnvSnapshot — start时环境探测，注入 system prompt
 
-参考 hermes-agent 的 terminal-setup skill 思路：
-- 启动时自动跑 which python3/pip、检测常用 ML 包是否可用、git 状态等
-- 结果写到 data/env_snapshot.json 持久化
-- system_prompt 中注入 [环境信息] 块，避免 LLM 不知道用哪个解释器、哪些包能用
+参考 hermes-agent 's terminal-setup skill 思路：
+- start时自动跑 which python3/pip、检测常用 ML 包isnot可用、git status等
+- 结果写to data/env_snapshot.json 持久化
+- system_prompt 中注入 [环境info] 块，避免 LLM not知道用哪个解释器、哪些包能用
 
-收益（实测对比 ML 实验日志）：
-- 之前：LLM 浪费 5 个 turn 去试不同 python 路径
-- 之后：第 1 轮就用对的 Python，免试错
+收益（实测对比 ML 实验log）：
+- 之前：LLM 浪费 5 个 turn 去试not同 python path
+- 之后：第 1 轮就用对's Python，免试错
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 
-# 探测时关心的常用包（按优先级）
+# 探测时关心's常用包（按优先级）
 _DEFAULT_PACKAGES_TO_CHECK = [
     "numpy", "pandas", "scikit-learn", "scipy",
     "torch", "tensorflow",
@@ -49,11 +49,11 @@ class EnvSnapshot:
     os_info: str = ""
 
     # Python 解释器
-    python_executable: str = ""           # sys.executable —— 当前 ARH 跑在哪
+    python_executable: str = ""           # sys.executable —— when前 ARH 跑in哪
     python_version: str = ""
     pip_executable: str = ""
 
-    # 系统 PATH 中可用的 python
+    # system PATH 中可用's python
     python_alternatives: List[Dict[str, str]] = field(default_factory=list)
     # [{path, version}], 例：[{"path": "/usr/bin/python3", "version": "3.11.5"}]
 
@@ -66,15 +66,15 @@ class EnvSnapshot:
     git_branch: str = ""
     git_origin: str = ""
 
-    # 时间戳
+    # time戳
     probed_at: float = 0.0
     probe_duration_ms: int = 0
 
     def to_prompt_block(self) -> str:
-        """渲染为 system prompt 注入块（≤30 行）"""
+        """渲染为 system prompt 注入块（≤30 row）"""
         pkg_str = ", ".join(
             f"{p['name']}={p.get('version', '?')}" for p in self.available_packages
-        ) or "(已检测的包均未安装)"
+        ) or "(已检测's包均未安装)"
 
         alt_lines = []
         for alt in self.python_alternatives:
@@ -83,31 +83,31 @@ class EnvSnapshot:
 
         git_line = (
             f"  - git: branch={self.git_branch} origin={self.git_origin}"
-            if self.git_repo else "  - git: 当前目录非 git 仓库"
+            if self.git_repo else "  - git: when前directory非 git 仓库"
         )
 
-        return f"""## 🖥️ 当前环境信息（启动时探测）
+        return f"""## 🖥️ when前环境info（start时探测）
 
-**优先使用以下 Python**，已经验证能 import 你需要的包：
+**优先使用以下 Python**，已经verify能 import 你需要's包：
 - 推荐解释器：`{self.python_executable}` (Python {self.python_version})
 - pip：`{self.pip_executable}`
 
-**已安装的可用包**（无需 pip install）：
+**已安装's可用包**（无需 pip install）：
 {pkg_str}
 
-**其他可用的 Python 解释器**：
+**其他可用's Python 解释器**：
 {alt_text}
 
-**当前工作目录**：`{self.cwd}`
+**when前工作directory**：`{self.cwd}`
 **主机/用户**：{self.hostname} / {self.user} ({self.os_info})
 {git_line}
 
-⚠ **重要**：调用 `exec` 运行 python 脚本时，**直接用上面"推荐解释器"的绝对路径**，不要试 `python` / `python3` 等裸命令——它们可能指向没装包的环境。
+⚠ **重要**：call `exec` run python 脚本时，**直接用上面"推荐解释器"'s绝对path**，not要试 `python` / `python3` 等裸command——它们可能指向没装包's环境。
 """
 
 
 def _run_capture(cmd: List[str], timeout: float = 5.0) -> str:
-    """跑命令拿 stdout，失败返回空"""
+    """跑command拿 stdout，failedreturnNone"""
     try:
         result = subprocess.run(
             cmd,
@@ -162,7 +162,7 @@ def _detect_packages(python_exe: str, packages: List[str]) -> List[Dict[str, str
         "out = []\n"
         "for p in pkgs:\n"
         "    try:\n"
-        "        # scikit-learn 的 import name 是 sklearn\n"
+        "        # scikit-learn 's import name is sklearn\n"
         "        import_name = 'sklearn' if p == 'scikit-learn' else p.replace('-', '_')\n"
         "        importlib.import_module(import_name)\n"
         "        try: ver = m.version(p)\n"
@@ -180,7 +180,7 @@ def _detect_packages(python_exe: str, packages: List[str]) -> List[Dict[str, str
 
 
 def _detect_git() -> Dict[str, str]:
-    """git 状态"""
+    """git status"""
     branch = _run_capture(["git", "rev-parse", "--abbrev-ref", "HEAD"], timeout=2)
     if not branch:
         return {"repo": False, "branch": "", "origin": ""}
@@ -188,18 +188,18 @@ def _detect_git() -> Dict[str, str]:
     return {
         "repo": True,
         "branch": branch,
-        "origin": origin or "(未配置 origin)",
+        "origin": origin or "(未config origin)",
     }
 
 
 def probe_environment(
     packages: Optional[List[str]] = None,
     cache_path: str = "",
-    cache_ttl: float = 3600,  # 1 小时缓存
+    cache_ttl: float = 3600,  # 1 小时cache
 ) -> EnvSnapshot:
-    """探测当前环境，返回 EnvSnapshot
+    """探测when前环境，return EnvSnapshot
 
-    若 cache 仍有效（< cache_ttl 秒），直接读缓存避免重复探测。
+    若 cache 仍有效（< cache_ttl 秒），直接读cache避免duplicate探测。
     """
     if not cache_path:
         try:
@@ -208,22 +208,22 @@ def probe_environment(
         except Exception:
             cache_path = "data/env_snapshot.json"
     cache_p = Path(cache_path)
-    # 尝试读缓存
+    # 尝试读cache
     if cache_p.exists():
         try:
             mtime = cache_p.stat().st_mtime
             if time.time() - mtime < cache_ttl:
                 data = json.loads(cache_p.read_text(encoding="utf-8"))
                 snap = EnvSnapshot(**data)
-                logger.info(f"[EnvSnapshot] 使用缓存（{int(time.time() - mtime)}s 前）")
+                logger.info(f"[EnvSnapshot] 使用cache（{int(time.time() - mtime)}s 前）")
                 return snap
         except Exception as e:
-            logger.debug(f"读缓存失败，重新探测: {e}")
+            logger.debug(f"读cachefailed，重新探测: {e}")
 
     t0 = time.time()
     pkgs = packages or _DEFAULT_PACKAGES_TO_CHECK
 
-    # 当前 ARH 跑在哪个 python
+    # when前 ARH 跑in哪个 python
     py_exe = sys.executable
     py_ver = ".".join(map(str, sys.version_info[:3]))
 
@@ -239,7 +239,7 @@ def probe_environment(
     if not pip_exe:
         pip_exe = shutil.which("pip3") or shutil.which("pip") or ""
 
-    # 主机信息
+    # 主机info
     try:
         hostname = os.uname().nodename
         os_info = f"{os.uname().sysname} {os.uname().release}"
@@ -267,7 +267,7 @@ def probe_environment(
     snap.probed_at = time.time()
     snap.probe_duration_ms = int((time.time() - t0) * 1000)
 
-    # 写缓存
+    # 写cache
     try:
         cache_p.parent.mkdir(parents=True, exist_ok=True)
         cache_p.write_text(
@@ -275,10 +275,10 @@ def probe_environment(
             encoding="utf-8",
         )
     except Exception as e:
-        logger.debug(f"env_snapshot 缓存写入失败: {e}")
+        logger.debug(f"env_snapshot cachewritefailed: {e}")
 
     logger.info(
-        f"[EnvSnapshot] 探测完成: python={py_exe} "
+        f"[EnvSnapshot] 探测complete: python={py_exe} "
         f"({len(snap.available_packages)} 包可用, "
         f"{len(snap.python_alternatives)} 个候选) "
         f"耗时 {snap.probe_duration_ms}ms"
@@ -286,23 +286,23 @@ def probe_environment(
     return snap
 
 
-# 全局缓存（避免每次 dispatch 都重读文件）
+# globalcache（避免每次 dispatch 都重读file）
 _global_snapshot: Optional[EnvSnapshot] = None
 
 
 def get_snapshot() -> Optional[EnvSnapshot]:
-    """获取全局 snapshot；若未初始化则懒探测"""
+    """getglobal snapshot；若未initialization则懒探测"""
     global _global_snapshot
     if _global_snapshot is None:
         try:
             _global_snapshot = probe_environment()
         except Exception as e:
-            logger.warning(f"环境探测失败: {e}")
+            logger.warning(f"环境探测failed: {e}")
             return None
     return _global_snapshot
 
 
 def clear_snapshot() -> None:
-    """清缓存（用于 /env probe 命令）"""
+    """清cache（用于 /env probe command）"""
     global _global_snapshot
     _global_snapshot = None

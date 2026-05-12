@@ -1,14 +1,14 @@
 """
-Checkpoint — Agent 长任务状态快照与恢复
+Checkpoint — Agent 长taskstatus快照withresume
 
 设计原则（简化）：
-- 每完成 N 个 tool_call 或 N 个 turn 自动 snapshot 一次
-- 快照写到 SQLite（与 task_store 同库或独立文件均可）
-- 每次快照覆盖该 task_id 的最新版本（不保留历史）
-- 只快照 LLM messages 列表 + turn 计数（够用就行）
+- 每complete N 个 tool_call or N 个 turn 自动 snapshot 一次
+- 快照写to SQLite（with task_store 同库orisolatedfile均可）
+- 每次快照覆盖该 task_id 's最新version（not保留历史）
+- 只快照 LLM messages columntable + turn 计数（够用就row）
 
-恢复方式：
-- 用 task_id 找到最新 snapshot → 加载 messages → 在 AgentLoop 中续跑
+resume方式：
+- 用 task_id 找to最新 snapshot → load messages → in AgentLoop 中续跑
 """
 
 import json
@@ -26,7 +26,7 @@ logger = get_logger(__name__)
 
 @dataclass
 class Snapshot:
-    """Agent 执行快照"""
+    """Agent execute快照"""
     task_id: int
     runtime_id: str
     session_id: str
@@ -153,7 +153,7 @@ class CheckpointStore:
             return cur.rowcount > 0
 
 
-# 全局实例
+# globalinstance
 checkpoint_store = CheckpointStore()
 
 
@@ -166,7 +166,7 @@ def make_compact_with_checkpoint(
     save_every_n_turns: int = 3,
     inner_compact: Optional[Any] = None,
 ):
-    """构造一个 compact_callback，封装"自动快照 + 可选压缩"
+    """构造一个 compact_callback，封装"自动快照 + optionalcompress"
 
     用法：
         loop = AgentLoop(
@@ -190,12 +190,12 @@ def make_compact_with_checkpoint(
                     runtime_id=runtime_id,
                     session_id=session_id,
                     turn=state["call_count"],
-                    tool_calls_made=0,  # AgentLoop 没暴露这个数到 callback；可后续增强
+                    tool_calls_made=0,  # AgentLoop 没暴露这个数to callback；可后续增强
                     messages=list(messages),
                 )
                 checkpoint_store.save(snap)
             except Exception as e:
-                logger.warning(f"[Checkpoint] 自动快照失败: {e}")
+                logger.warning(f"[Checkpoint] 自动快照failed: {e}")
 
         # 如有内层 compactor，调它
         if inner_compact is not None:

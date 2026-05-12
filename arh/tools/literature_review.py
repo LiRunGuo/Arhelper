@@ -1,8 +1,8 @@
 """
-文献综述辅助工具
+文献综述辅助tool
 
-对指定主题进行多源搜索，按引用数/年份排序，
-按主题聚类，生成结构化综述报告。
+对指定主题进row多源search，按引用数/年份sort，
+按主题聚class，generate结构化综述报告。
 """
 
 from typing import Any, Dict, List
@@ -13,9 +13,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "对指定学术主题生成文献综述。"
-    "输入研究主题和时间范围，返回按主题分类的关键论文列表和趋势分析。"
-    "当用户需要「综述一下X领域」「X领域的最新进展」「X方向有哪些重要工作」时使用此工具。"
+    "对指定学术主题generate文献综述。"
+    "input研究主题andtime范围，return按主题分class's关key论文columntableand趋势分析。"
+    "when用户需要「综述一下X领域」「X领域's最新进展」「X方向有哪些重要工作」时使用此tool。"
 )
 
 
@@ -40,7 +40,7 @@ class LiteratureReviewTool(BaseTool):
                 },
                 "years": {
                     "type": "integer",
-                    "description": "搜索最近几年的论文，默认3年",
+                    "description": "search最近几年's论文，默认3年",
                 },
                 "max_papers": {
                     "type": "integer",
@@ -54,7 +54,7 @@ class LiteratureReviewTool(BaseTool):
         return 60.0
 
     def get_display_summary(self) -> str:
-        return "生成文献综述"
+        return "generate文献综述"
 
     def is_read_only(self) -> bool:
         return True
@@ -64,7 +64,7 @@ class LiteratureReviewTool(BaseTool):
         years = self._optional_int(kwargs, "years", default=3, min_val=1, max_val=10)
         max_papers = self._optional_int(kwargs, "max_papers", default=15, min_val=5, max_val=30)
 
-        # 中文关键词翻译
+        # 中文关key词翻译
         search_query = topic
         try:
             from arh.research.keyword_translator import translate_chinese_keywords
@@ -72,7 +72,7 @@ class LiteratureReviewTool(BaseTool):
         except Exception:
             pass
 
-        # 多源搜索
+        # 多源search
         all_papers = []
 
         # OpenAlex — 学术论文（覆盖面广）
@@ -90,15 +90,15 @@ class LiteratureReviewTool(BaseTool):
                     "year": w.get("year"),
                     "citation_count": w.get("citation_count", 0),
                     "venue": w.get("venue", ""),
-                    "authors": w.get("authors", [])[:3],  # 最多3位作者
+                    "authors": w.get("authors", [])[:3],  # 最多3位author
                     "fields_of_study": w.get("fields_of_study", []),
                     "oa_status": w.get("oa_status", ""),
                     "source": "openalex",
                 })
         except Exception as e:
-            logger.debug(f"OpenAlex 搜索失败: {e}")
+            logger.debug(f"OpenAlex searchfailed: {e}")
 
-        # Semantic Scholar — TLDR 和引用数
+        # Semantic Scholar — TLDR and引用数
         try:
             from arh.research.s2_client import get_s2_client
             s2 = get_s2_client()
@@ -116,12 +116,12 @@ class LiteratureReviewTool(BaseTool):
                     "source": "semanticscholar",
                 })
         except Exception as e:
-            logger.debug(f"S2 搜索失败: {e}")
+            logger.debug(f"S2 searchfailed: {e}")
 
         if not all_papers:
-            return ToolResult.ok(f"未找到关于「{topic}」的论文。请尝试其他关键词。")
+            return ToolResult.ok(f"未找to关于「{topic}」's论文。请尝试其他关key词。")
 
-        # 去重（按标题前缀）
+        # 去重（按title前缀）
         seen = set()
         unique = []
         for p in all_papers:
@@ -130,11 +130,11 @@ class LiteratureReviewTool(BaseTool):
                 seen.add(key)
                 unique.append(p)
 
-        # 按引用数排序
+        # 按引用数sort
         unique.sort(key=lambda p: p.get("citation_count", 0), reverse=True)
         papers = unique[:max_papers]
 
-        # 按主题聚类（用 fields_of_study 分组）
+        # 按主题聚class（用 fields_of_study 分组）
         themes = self._cluster_by_theme(papers)
 
         # 趋势分析
@@ -147,9 +147,9 @@ class LiteratureReviewTool(BaseTool):
         if year_counts:
             sorted_years = sorted(year_counts.items())
             peak_year, peak_count = sorted_years[-1] if sorted_years else (None, 0)
-            trend = f"论文数量从 {sorted_years[0][0]} 年的 {sorted_years[0][1]} 篇增长到 {peak_year} 年的 {peak_count} 篇"
+            trend = f"论文countfrom {sorted_years[0][0]} 年's {sorted_years[0][1]} 篇增长to {peak_year} 年's {peak_count} 篇"
 
-        # 格式化输出
+        # format化output
         formatted_themes = []
         for theme_name, theme_papers in themes.items():
             entries = []
@@ -173,7 +173,7 @@ class LiteratureReviewTool(BaseTool):
             })
 
         return ToolResult.ok(
-            output=f"关于「{topic}」的文献综述：共 {len(papers)} 篇论文，分为 {len(themes)} 个主题方向。{(' ' + trend + '。') if trend else ''}",
+            output=f"关于「{topic}」's文献综述：共 {len(papers)} 篇论文，分为 {len(themes)} 个主题方向。{(' ' + trend + '。') if trend else ''}",
             data={
                 "topic": topic,
                 "total_papers": len(papers),
@@ -185,7 +185,7 @@ class LiteratureReviewTool(BaseTool):
 
     @staticmethod
     def _cluster_by_theme(papers: List[Dict]) -> Dict[str, List[Dict]]:
-        """按 fields_of_study 聚类"""
+        """按 fields_of_study 聚class"""
         themes: Dict[str, List[Dict]] = {}
         uncategorized = []
 
@@ -204,11 +204,11 @@ class LiteratureReviewTool(BaseTool):
             else:
                 uncategorized.append(p)
 
-        # 未分类的放入 "其他"
+        # 未分class's放入 "其他"
         if uncategorized:
             themes["其他"] = uncategorized
 
-        # 每个主题内按引用数排序
+        # 每个主题内按引用数sort
         for theme in themes:
             themes[theme].sort(key=lambda p: p.get("citation_count", 0), reverse=True)
 

@@ -1,11 +1,11 @@
 """
-read_file 工具 — 读取本地文件内容
+read_file tool - read local file content
 
-参考 Claude Code 的 Read 工具：
-- 默认从第 1 行读到第 2000 行
-- 输出带行号（cat -n 风格）
-- 支持 offset/limit 用于读大文件
-- 长行截断到 2000 字符
+Reference Claude Code's Read tool:
+- Default read from line 1 to line 2000
+- Output with line numbers (cat -n style)
+- Supports offset/limit for reading large files
+- Long lines truncated to 2000 characters
 """
 
 import os
@@ -18,11 +18,11 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "读取本地文件内容（带行号显示，类似 cat -n）。\n"
-    "- 默认读取前 2000 行\n"
-    "- 大文件请用 offset（起始行号，从 1 开始）+ limit 分块读取\n"
-    "- 超过 2000 字符的行会被截断\n"
-    "- 支持任何文本文件；二进制文件会以替代字符显示"
+    "read本地file内容（带row号display，class似 cat -n）。\n"
+    "- 默认read前 2000 row\n"
+    "- 大file请用 offset（起始row号，from 1 start）+ limit 分块read\n"
+    "- 超ed 2000 字符'srow会被截断\n"
+    "- support任何文本file；二进制file会以替代字符display"
 )
 
 DEFAULT_LIMIT = 2000
@@ -46,15 +46,15 @@ class ReadFileTool(BaseTool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "文件路径（相对当前 workspace 或绝对路径）",
+                    "description": "filepath（相对when前 workspace or绝对path）",
                 },
                 "offset": {
                     "type": "integer",
-                    "description": "起始行号（从 1 开始，默认 1）",
+                    "description": "起始row号（from 1 start，默认 1）",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "最多读取行数（默认 2000）",
+                    "description": "最多readrow数（默认 2000）",
                 },
             },
             "required": ["path"],
@@ -67,13 +67,13 @@ class ReadFileTool(BaseTool):
         return 15.0
 
     def get_max_result_chars(self) -> int:
-        return 30000  # 文件读取允许较大输出
+        return 30000  # fileread允许较大output
 
     def get_display_summary(self) -> str:
-        return "读取本地文件"
+        return "read本地file"
 
     async def execute(self, **kwargs) -> ToolResult:
-        path = self._require_str(kwargs, "path", "文件路径")
+        path = self._require_str(kwargs, "path", "filepath")
         offset = self._optional_int(kwargs, "offset", default=1, min_val=1)
         limit = self._optional_int(kwargs, "limit", default=DEFAULT_LIMIT, min_val=1, max_val=10000)
 
@@ -84,16 +84,16 @@ class ReadFileTool(BaseTool):
             return ToolResult.input_error(str(e), param="path")
 
         if not os.path.exists(abs_path):
-            return ToolResult.not_found_error(f"文件不存在: {abs_path}")
+            return ToolResult.not_found_error(f"filenot存in: {abs_path}")
         if os.path.isdir(abs_path):
-            return ToolResult.input_error(f"路径是目录，不是文件: {abs_path}", param="path")
+            return ToolResult.input_error(f"pathisdirectory，notisfile: {abs_path}", param="path")
 
         try:
             size = os.path.getsize(abs_path)
             if size > fs_policy.max_read_bytes:
                 return ToolResult.input_error(
-                    f"文件过大 ({size} bytes > 限制 {fs_policy.max_read_bytes}). "
-                    f"请用 offset + limit 分块读取。",
+                    f"fileed大 ({size} bytes > 限制 {fs_policy.max_read_bytes}). "
+                    f"请用 offset + limit 分块read。",
                     param="path",
                 )
 
@@ -104,15 +104,15 @@ class ReadFileTool(BaseTool):
                         continue
                     if i >= offset + limit:
                         break
-                    # 去掉末尾换行
+                    # 去掉末尾换row
                     line = line.rstrip("\n")
                     if len(line) > MAX_LINE_CHARS:
                         line = line[:MAX_LINE_CHARS] + "...[截断]"
                     lines.append(f"{i:6d}\t{line}")
 
-                # 检查是否还有更多行
+                # checkisnot还有更多row
                 has_more = False
-                # 试着再读一行
+                # 试ing再读一row
                 try:
                     next_line = f.readline()
                     has_more = bool(next_line)
@@ -121,7 +121,7 @@ class ReadFileTool(BaseTool):
 
             if not lines:
                 return ToolResult.ok(
-                    f"文件存在但 offset={offset} 超出范围（文件可能少于 {offset} 行）",
+                    f"file存in但 offset={offset} 超出范围（file可能少于 {offset} row）",
                     data={"path": abs_path, "lines_read": 0, "offset": offset},
                 )
 
@@ -129,7 +129,7 @@ class ReadFileTool(BaseTool):
             footer = ""
             if has_more:
                 next_offset = offset + len(lines)
-                footer = f"\n\n... 还有更多行未读取。继续请用 offset={next_offset}"
+                footer = f"\n\n... 还有更多row未read。continue请用 offset={next_offset}"
 
             return ToolResult.ok(
                 output=output_text + footer,
@@ -142,5 +142,5 @@ class ReadFileTool(BaseTool):
                 },
             )
         except Exception as e:
-            logger.error(f"[read_file] 失败: {e}", exc_info=True)
-            return ToolResult.internal_error(f"读取失败: {e}")
+            logger.error(f"[read_file] failed: {e}", exc_info=True)
+            return ToolResult.internal_error(f"readfailed: {e}")

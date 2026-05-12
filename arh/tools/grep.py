@@ -1,10 +1,10 @@
 """
-grep 工具 — 内容搜索
+grep tool - content search
 
-参考 Claude Code 的 Grep 工具：
-- 优先调用 ripgrep（rg）；不可用时回退到 Python re 实现
-- 输出模式：files_with_matches（默认）/ content / count
-- 支持 glob/type 过滤、上下文行
+Reference Claude Code's Grep tool:
+- Prioritizes ripgrep (rg); falls back to Python re implementation when unavailable
+- Output modes: files_with_matches (default) / content / count
+- Supports glob/type filtering, context lines
 """
 
 import asyncio
@@ -20,16 +20,16 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "搜索文件内容（支持正则）。优先用 ripgrep，否则回退 Python re。\n"
-    "- output_mode='files_with_matches'（默认）: 只返回匹配的文件路径\n"
-    "- output_mode='content': 返回匹配行内容（含行号）\n"
-    "- output_mode='count': 返回每个文件的匹配数\n"
-    "- glob 过滤如 '*.py'，type 过滤如 'py'/'rust'/'js'\n"
-    "- -i 大小写不敏感；-n 显示行号；-A/-B/-C 上下文行（仅 content 模式）"
+    "searchfile内容（support正则）。优先用 ripgrep，not则回退 Python re。\n"
+    "- output_mode='files_with_matches'（默认）: 只return匹配'sfilepath\n"
+    "- output_mode='content': return匹配row内容（含row号）\n"
+    "- output_mode='count': return每个file's匹配数\n"
+    "- glob filter如 '*.py'，type filter如 'py'/'rust'/'js'\n"
+    "- -i size写not敏感；-n displayrow号；-A/-B/-C 上下文row（仅 content mode）"
 )
 
 
-# 简单的 type → 扩展名映射（rg 不可用时）
+# 简单's type → 扩展名map（rg not可用时）
 TYPE_EXTENSIONS = {
     "py": [".py"],
     "python": [".py"],
@@ -63,39 +63,39 @@ class GrepTool(BaseTool):
             "properties": {
                 "pattern": {
                     "type": "string",
-                    "description": "正则表达式 pattern",
+                    "description": "正则table达式 pattern",
                 },
                 "path": {
                     "type": "string",
-                    "description": "搜索目录或文件（可选，默认 workspace 根）",
+                    "description": "searchdirectoryorfile（optional，默认 workspace 根）",
                 },
                 "glob": {
                     "type": "string",
-                    "description": "glob 过滤（如 '*.py'）",
+                    "description": "glob filter（如 '*.py'）",
                 },
                 "type": {
                     "type": "string",
-                    "description": "文件类型过滤（如 py/rust/js/go）",
+                    "description": "fileclass型filter（如 py/rust/js/go）",
                 },
                 "output_mode": {
                     "type": "string",
                     "enum": ["files_with_matches", "content", "count"],
-                    "description": "输出模式（默认 files_with_matches）",
+                    "description": "outputmode（默认 files_with_matches）",
                 },
                 "-i": {
                     "type": "boolean",
-                    "description": "大小写不敏感",
+                    "description": "size写not敏感",
                 },
                 "-n": {
                     "type": "boolean",
-                    "description": "content 模式下显示行号（默认 true）",
+                    "description": "content mode下displayrow号（默认 true）",
                 },
-                "-A": {"type": "integer", "description": "content 模式下显示匹配后 N 行"},
-                "-B": {"type": "integer", "description": "content 模式下显示匹配前 N 行"},
-                "-C": {"type": "integer", "description": "content 模式下显示匹配前后 N 行"},
+                "-A": {"type": "integer", "description": "content mode下display匹配后 N row"},
+                "-B": {"type": "integer", "description": "content mode下display匹配前 N row"},
+                "-C": {"type": "integer", "description": "content mode下display匹配前后 N row"},
                 "head_limit": {
                     "type": "integer",
-                    "description": "限制输出条数（默认 200）",
+                    "description": "限制output条数（默认 200）",
                 },
             },
             "required": ["pattern"],
@@ -111,7 +111,7 @@ class GrepTool(BaseTool):
         return 30000
 
     def get_display_summary(self) -> str:
-        return "搜索文件内容"
+        return "searchfile内容"
 
     async def execute(self, **kwargs) -> ToolResult:
         pattern = self._require_str(kwargs, "pattern", "pattern")
@@ -132,7 +132,7 @@ class GrepTool(BaseTool):
 
         if output_mode not in ("files_with_matches", "content", "count"):
             return ToolResult.input_error(
-                f"output_mode 仅支持 files_with_matches/content/count, got {output_mode}",
+                f"output_mode 仅support files_with_matches/content/count, got {output_mode}",
                 param="output_mode",
             )
 
@@ -184,8 +184,8 @@ class GrepTool(BaseTool):
         if type_filter:
             args.extend(["-t", type_filter])
 
-        # head limit via --max-count? rg --max-count 是 per-file 限制，这里用 -m 不合适
-        # 直接限制总输出，用 ! head 不雅；改为 Python 端截断
+        # head limit via --max-count? rg --max-count is per-file 限制，这里用 -m not合适
+        # 直接限制总output，用 ! head not雅；改为 Python 端截断
         args.extend(["--", pattern, search_path])
 
         try:
@@ -196,30 +196,30 @@ class GrepTool(BaseTool):
             )
             stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=25.0)
         except asyncio.TimeoutError:
-            return ToolResult.network_error("ripgrep 超时")
+            return ToolResult.network_error("ripgrep timeout")
         except Exception as e:
-            return ToolResult.internal_error(f"ripgrep 失败: {e}")
+            return ToolResult.internal_error(f"ripgrep failed: {e}")
 
         stdout = stdout_b.decode("utf-8", errors="replace")
         stderr = stderr_b.decode("utf-8", errors="replace")
 
-        # rg exit code: 0=有匹配, 1=无匹配, 2=错误
+        # rg exit code: 0=有匹配, 1=无匹配, 2=error
         if proc.returncode == 1:
             return ToolResult.ok(
                 f"未匹配 pattern={pattern!r}",
                 data={"matches": 0, "pattern": pattern, "path": search_path},
             )
         if proc.returncode == 2:
-            return ToolResult.internal_error(f"ripgrep 错误: {stderr.strip()[:300]}")
+            return ToolResult.internal_error(f"ripgrep error: {stderr.strip()[:300]}")
 
         lines = [l for l in stdout.splitlines() if l]
         truncated = len(lines) > head_limit
         lines = lines[:head_limit]
 
-        # 输出
+        # output
         body = "\n".join(lines)
         if truncated:
-            body += f"\n... (已截断到 {head_limit} 行)"
+            body += f"\n... (ed截断to {head_limit} row)"
 
         return ToolResult.ok(
             output=body,
@@ -241,15 +241,15 @@ class GrepTool(BaseTool):
         try:
             regex = re.compile(pattern, re.IGNORECASE if case_insensitive else 0)
         except re.error as e:
-            return ToolResult.input_error(f"正则错误: {e}", param="pattern")
+            return ToolResult.input_error(f"正则error: {e}", param="pattern")
 
-        # 收集候选文件
+        # 收集候选file
         candidates: List[str] = []
         if os.path.isfile(search_path):
             candidates = [search_path]
         else:
             for root, dirs, files in os.walk(search_path):
-                # 跳过常见无关目录
+                # skip常见无关directory
                 dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "__pycache__", ".venv", "venv")]
                 for fn in files:
                     full = os.path.join(root, fn)
@@ -292,7 +292,7 @@ class GrepTool(BaseTool):
                     rel = os.path.relpath(fp, fs_policy.workspace_root)
                 except Exception:
                     pass
-                # 收集匹配行（含上下文）
+                # 收集匹配row（含上下文）
                 printed = set()
                 for idx in matched_line_idx:
                     start = max(0, idx - before)
@@ -310,7 +310,7 @@ class GrepTool(BaseTool):
                     if before or after:
                         results_content_lines.append("--")
 
-        # 输出格式
+        # outputformat
         if output_mode == "files_with_matches":
             truncated = len(results_files) > head_limit
             results_files = results_files[:head_limit]
@@ -325,7 +325,7 @@ class GrepTool(BaseTool):
                     rel_paths.append(fp)
             body = "\n".join(rel_paths)
             if truncated:
-                body += f"\n... (已截断 {head_limit})"
+                body += f"\n... (ed截断 {head_limit})"
             return ToolResult.ok(output=body, data={
                 "matches": len(results_files), "files": results_files,
                 "backend": "python",
@@ -347,7 +347,7 @@ class GrepTool(BaseTool):
             output_lines = results_content_lines[:head_limit]
             body = "\n".join(output_lines)
             if truncated:
-                body += f"\n... (已截断 {head_limit})"
+                body += f"\n... (ed截断 {head_limit})"
             if not output_lines:
                 return ToolResult.ok(f"未匹配 pattern={pattern!r}", data={"matches": 0})
             return ToolResult.ok(output=body, data={

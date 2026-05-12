@@ -1,18 +1,18 @@
 """
-TaskStore — Agent 任务跟踪持久化
+TaskStore — Agent task跟踪持久化
 
-参考 Claude Code 的 TaskCreate/Update/List/Get 三件套，
-用 SQLite 持久化 Agent 自己拆出来的子任务。
+参考 Claude Code 's TaskCreate/Update/List/Get 三件套，
+用 SQLite 持久化 Agent 自己拆出来's子task。
 
 数据模型：
-- id: 自增整数
-- session_id: 关联到哪个会话
-- subject: 任务标题（imperative，如 "Run tests"）
-- description: 详细描述
-- active_form: 进行时形式（如 "Running tests"）
+- id: 自增integer
+- session_id: 关联to哪个会话
+- subject: tasktitle（imperative，如 "Run tests"）
+- description: 详细description
+- active_form: 进row时形式（如 "Running tests"）
 - status: pending / in_progress / completed / deleted
 - owner: agent 名（默认 default）
-- metadata: JSON 字符串（额外数据）
+- metadata: JSON string（额外数据）
 - created_at / updated_at
 """
 
@@ -70,7 +70,7 @@ class Task:
 
 
 class TaskStore:
-    """任务持久化存储（SQLite）"""
+    """task持久化存储（SQLite）"""
 
     def __init__(self, db_path: str = ""):
         if not db_path:
@@ -159,7 +159,7 @@ class TaskStore:
             description=description, active_form=active_form, status="pending",
             owner=owner, metadata=metadata or {}, created_at=now, updated_at=now,
         )
-        logger.info(f"[TaskStore] 创建任务 #{task_id}: {subject}")
+        logger.info(f"[TaskStore] createtask #{task_id}: {subject}")
         return task
 
     def get(self, task_id: int) -> Optional[Task]:
@@ -211,7 +211,7 @@ class TaskStore:
                     task.owner, json.dumps(task.metadata), task.updated_at, task_id,
                 ),
             )
-        logger.info(f"[TaskStore] 更新任务 #{task_id}: status={task.status}")
+        logger.info(f"[TaskStore] updatetask #{task_id}: status={task.status}")
         return task
 
     def list(
@@ -243,5 +243,5 @@ class TaskStore:
         return self.update(task_id, status="deleted") is not None
 
 
-# 全局实例（数据库路径可在应用初始化时调整）
+# globalinstance（databasepath可in应用initialization时调整）
 task_store = TaskStore()

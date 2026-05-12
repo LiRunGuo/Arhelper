@@ -1,14 +1,14 @@
 """
-exit_plan_mode 工具 — Agent 提交计划，申请进入执行模式
+exit_plan_mode tool — Agent 提交计划，申请进入executemode
 
-参考 Claude Code 的 ExitPlanMode、OpenClaw 的同名工具。
+参考 Claude Code 's ExitPlanMode、OpenClaw 's同名tool。
 
 工作流：
-1. Agent 在 plan 模式下用 read-only 工具调研、用 task_manage(create) 列出步骤
-2. Agent 调用 exit_plan_mode(summary=...)，传入完整计划摘要
-3. 此工具触发 ApprovalGate 弹审批
-4. 用户确认后，PermissionMode 切到非 PLAN 模式
-5. 此后 Agent 才能调写入性工具
+1. Agent in plan mode下用 read-only tool调研、用 task_manage(create) column出步骤
+2. Agent call exit_plan_mode(summary=...)，传入完整计划摘要
+3. 此tool触发 ApprovalGate 弹审批
+4. 用户confirm后，PermissionMode 切to非 PLAN mode
+5. 此后 Agent 才能调write性tool
 """
 
 from typing import Any, Dict
@@ -20,12 +20,12 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "提交执行计划并申请进入执行模式。\n"
-    "**使用时机**：当你已经用 task_manage(create) 列出完整步骤、用调研类工具收集了足够信息后，"
-    "在执行任何写入性操作（write_file/edit_file/exec/crawl）之前必须先调用此工具。\n"
-    "**参数**：\n"
-    "- summary: 一段简明的计划描述，告诉用户你打算做什么（用户会看到并审批）\n"
-    "**结果**：用户审批通过后进入执行模式，可以调用写入工具。"
+    "提交execute计划并申请进入executemode。\n"
+    "**使用时机**：when你已经用 task_manage(create) column出完整步骤、用调研classtool收集足够info后，"
+    "inexecute任何write性操作（write_file/edit_file/exec/crawl）之前required先call此tool。\n"
+    "**parameter**：\n"
+    "- summary: 一段简明's计划description，告诉用户你打算做什么（用户会看to并审批）\n"
+    "**结果**：用户审批通ed后进入executemode，可以callwritetool。"
 )
 
 
@@ -46,20 +46,20 @@ class ExitPlanModeTool(BaseTool):
             "properties": {
                 "summary": {
                     "type": "string",
-                    "description": "执行计划摘要（用户看到并审批，请用清晰中文，列出关键步骤）",
+                    "description": "execute计划摘要（用户看to并审批，请用清晰中文，column出关key步骤）",
                 },
             },
             "required": ["summary"],
         }
 
     def is_read_only(self) -> bool:
-        return True  # 此工具本身只是状态切换
+        return True  # 此tool本身只isstatus切换
 
     def get_timeout(self) -> float:
-        return 120.0  # 给用户审批留时间
+        return 120.0  # 给用户审批留time
 
     def get_display_summary(self) -> str:
-        return "提交计划申请执行"
+        return "提交计划申请execute"
 
     async def execute(self, **kwargs) -> ToolResult:
         summary = self._require_str(kwargs, "summary", "计划摘要")
@@ -73,7 +73,7 @@ class ExitPlanModeTool(BaseTool):
         except Exception:
             pass
 
-        # 仅在 Plan 模式下需要申请 exit
+        # 仅in Plan mode下需要申请 exit
         from arh.runtime.permission_mode import (
             get_state, PermissionMode, exit_plan_with_approval,
         )
@@ -81,17 +81,17 @@ class ExitPlanModeTool(BaseTool):
             pstate = get_state(session_id)
             if pstate.mode != PermissionMode.PLAN:
                 return ToolResult.ok(
-                    f"当前不处于 Plan 模式（mode={pstate.mode.value}），无需再次提交计划。"
+                    f"when前not处于 Plan mode（mode={pstate.mode.value}），无需再次提交计划。"
                 )
 
-        # 调用 ApprovalGate
+        # call ApprovalGate
         from arh.runtime.approval import approval_gate, ApprovalRequest, ApprovalDecision
         req = ApprovalRequest(
             operation="exit_plan_mode",
-            description=f"是否批准 Agent 进入执行模式并执行以下计划？\n\n{summary}",
+            description=f"isnot批准 Agent 进入executemode并execute以下计划？\n\n{summary}",
             payload={"summary": summary},
             risk_level="high",
-            allow_always_supported=False,  # plan 申请不提供"永久允许"
+            allow_always_supported=False,  # plan 申请not提供"永久允许"
         )
 
         if approval_gate._callback is None:
@@ -101,28 +101,28 @@ class ExitPlanModeTool(BaseTool):
         else:
             try:
                 ret = await approval_gate._callback(req)
-                # 兼容新枚举与老 bool
+                # 兼容新枚举with老 bool
                 if isinstance(ret, bool):
                     approved = ret
                 else:
                     approved = ret != ApprovalDecision.DENY
             except Exception as e:
-                logger.error(f"审批回调异常: {e}", exc_info=True)
-                return ToolResult.internal_error(f"审批回调异常: {e}")
+                logger.error(f"审批回调exception: {e}", exc_info=True)
+                return ToolResult.internal_error(f"审批回调exception: {e}")
 
         if not approved:
-            return ToolResult.auth_error("用户拒绝执行计划，请调整方案后重新提交")
+            return ToolResult.auth_error("用户拒绝execute计划，请调整方案后重新提交")
 
-        # 切换 PermissionMode（PLAN -> 之前的 mode，并记录 plan summary 供 PlanModeExit 事件读取）
+        # 切换 PermissionMode（PLAN -> 之前's mode，并记录 plan summary 供 PlanModeExit 事件read）
         if session_id:
             try:
                 exit_plan_with_approval(session_id, summary=summary)
             except Exception as e:
-                logger.debug(f"PermissionMode 切换失败: {e}")
+                logger.debug(f"PermissionMode 切换failed: {e}")
 
-        logger.info(f"[PlanMode] 计划已审批通过，进入 EXECUTE 模式: {summary[:80]}")
+        logger.info(f"[PlanMode] 计划已审批通ed，进入 EXECUTE mode: {summary[:80]}")
 
         return ToolResult.ok(
-            output=f"✓ 计划已批准，进入执行模式。可以开始执行写入性工具。",
+            output=f"✓ 计划已批准，进入executemode。可以startexecutewrite性tool。",
             data={"plan_summary": summary, "state": "execute"},
         )

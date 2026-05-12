@@ -1,11 +1,11 @@
 """
-工具系统 — LLM Function Calling 框架
+toolsystem — LLM Function Calling 框架
 
-参考 Claude Code 的 buildTool() 工厂 + ToolRegistry、
-AstrBot 的 FunctionTool + ToolSet、
-OpenHarness 的 BaseTool ABC + Pydantic input_model + ToolResult，
+参考 Claude Code 's buildTool() 工厂 + ToolRegistry、
+AstrBot 's FunctionTool + ToolSet、
+OpenHarness 's BaseTool ABC + Pydantic input_model + ToolResult，
 
-实现统一的工具定义、注册和 API schema 生成。
+实现统一'stool定义、注册and API schema generate。
 """
 
 from arh.tools.base import (

@@ -1,13 +1,13 @@
 """
-ApprovalGate — 危险操作审批 + 审计日志
+ApprovalGate — 危险操作审批 + 审计log
 
-参考 OpenClaw 的 security/ask 模式 + Claude Code 的 alwaysAllowRules：
+参考 OpenClaw 's security/ask mode + Claude Code 's alwaysAllowRules：
 - security_mode: 'deny' / 'allowlist' / 'full'
 - ask_mode: 'off' / 'on-miss' / 'always'
-- 3 选项审批：y (允许一次) / a (加入规则永久允许) / n (拒绝)
-- 命中 allow_rules 的命令自动通过，不再打扰用户
+- 3 选item审批：y (允许一次) / a (加入规则永久允许) / n (拒绝)
+- 命中 allow_rules 'scommand自动通ed，not再打扰用户
 
-危险命令模式（默认拦截）：
+危险commandmode（默认拦截）：
 - rm -rf, rm -f /
 - dd of=
 - mkfs
@@ -36,24 +36,24 @@ logger = get_logger(__name__)
 
 
 class ApprovalDecision(str, Enum):
-    """用户对审批请求的决定"""
+    """用户对审批request's决定"""
     DENY = "deny"                   # 本次拒绝
     ALLOW_ONCE = "allow_once"       # 仅本次允许
-    ALLOW_ALWAYS = "allow_always"   # 加入规则，同类命令后续免询问
+    ALLOW_ALWAYS = "allow_always"   # 加入规则，同classcommand后续免询问
 
 
-# 默认白名单命令前缀（safe-ish 命令）
+# 默认白名单command前缀（safe-ish command）
 # 注意：is_allowlisted 会先用 _meaningful_segment 拆 cd && 链路，
 # 再用 _normalize_token 把 /path/.venv/bin/python → 'python'，
-# 所以这里只列裸命令前缀，不要写绝对路径。
+# 所以这里只column裸command前缀，not要写绝对path。
 DEFAULT_ALLOWLIST = [
-    # 只读 / 文件查看
+    # 只读 / file查看
     "ls", "cat", "head", "tail", "wc", "less", "more",
     "echo", "printf", "pwd", "whoami", "date", "uptime",
     "find", "locate", "which", "type", "file", "stat", "realpath",
     "tree",
     "diff", "comm", "sort", "uniq", "cut", "awk", "sed", "tr", "tee",
-    # 搜索
+    # search
     "grep", "rg", "ag", "ack", "fzf",
     # git 只读
     "git status", "git log", "git diff", "git show", "git branch",
@@ -74,21 +74,21 @@ DEFAULT_ALLOWLIST = [
     "make", "cmake", "go test", "go build", "go run", "go vet", "go fmt",
     "cargo test", "cargo build", "cargo run", "cargo check", "cargo clippy",
     "rustc",
-    # 系统观测
+    # system观测
     "ps", "top", "htop", "df", "du", "free", "lsof",
     "uname", "env", "id", "groups",
     # 网络只读（fs SSRF 已有保护）
     "curl", "wget",
-    # 压缩 / 解压
+    # compress / decompress
     "tar", "gzip", "gunzip", "zip", "unzip", "xz", "bzip2",
     # docker / k8s 只读
     "docker ps", "docker logs", "docker images", "docker inspect",
     "kubectl get", "kubectl describe", "kubectl logs",
-    # 缓存目录清理（很常见的 dev workflow 一部分）
-    # 注：rm -rf __pycache__/.pytest_cache 等已被 _meaningful_segment 跳过，
-    # 这里不需要单独列。但保留 mkdir -p 等辅助命令。
+    # cachedirectory清理（很常见's dev workflow 一部分）
+    # 注：rm -rf __pycache__/.pytest_cache 等已被 _meaningful_segment skip，
+    # 这里not需要单独column。但保留 mkdir -p 等辅助command。
     "mkdir -p", "mkdir",
-    "touch",  # 创建空文件
+    "touch",  # createNonefile
     # nvm / pyenv / pipenv / poetry / uv（包管理）
     "poetry run", "poetry install", "poetry lock",
     "pipenv run", "pipenv install",
@@ -117,17 +117,17 @@ DANGEROUS_PATTERNS = [
 
 @dataclass
 class ApprovalRequest:
-    """需要人工审批的操作"""
+    """需要人工审批's操作"""
     operation: str        # "exec" / "file_write" / etc
-    description: str      # 给人看的描述
+    description: str      # 给人看'sdescription
     payload: dict = field(default_factory=dict)
     risk_level: str = "medium"   # low / medium / high
-    # 告诉 UI 这次审批可以提供 "always" 选项（针对支持指纹的 operation）
+    # 告诉 UI 这次审批可以提供 "always" 选item（针对support指纹's operation）
     allow_always_supported: bool = True
 
 
-# 审批回调签名：async (req: ApprovalRequest) → ApprovalDecision
-# 为保持向后兼容，也允许返回 bool：True=ALLOW_ONCE, False=DENY
+# 审批回调sign：async (req: ApprovalRequest) → ApprovalDecision
+# 为保持向后兼容，也允许return bool：True=ALLOW_ONCE, False=DENY
 ApprovalCallbackReturn = Union[ApprovalDecision, bool]
 ApprovalCallback = Callable[[ApprovalRequest], Awaitable[ApprovalCallbackReturn]]
 
@@ -137,7 +137,7 @@ class SecurityConfig:
     security_mode: str = "allowlist"   # deny / allowlist / full
     ask_mode: str = "on-miss"          # off / on-miss / always
     allowlist: List[str] = field(default_factory=lambda: list(DEFAULT_ALLOWLIST))
-    audit_log_path: str = ""   # 空 → 用 ARH_HOME/data/audit.log
+    audit_log_path: str = ""   # None → 用 ARH_HOME/data/audit.log
 
     def __post_init__(self):
         if not self.audit_log_path:
@@ -160,22 +160,22 @@ class ApprovalGate:
         """注册审批回调（由集成方提供 UI）"""
         self._callback = callback
 
-    # ---- 核心检查 ----
+    # ---- 核心check ----
 
     def is_dangerous(self, command: str) -> Optional[str]:
-        """判断命令是否危险，返回匹配的 pattern；None 表示安全"""
+        """determinecommandisnot危险，return匹配's pattern；None table示安全"""
         for pat in DANGEROUS_PATTERNS:
             if re.search(pat, command, re.IGNORECASE):
                 return pat
         return None
 
     def is_allowlisted(self, command: str) -> bool:
-        """命令是否匹配 allowlist
+        """commandisnot匹配 allowlist
 
         策略：
-        1. 用 _meaningful_segment 把 'cd && X && Y' 拆出"真命令" Y
-        2. 对真命令做路径归一化（/path/.venv/bin/python → 'python'）
-        3. 与 allowlist 前缀逐条比对（前缀匹配，需要空格边界）
+        1. 用 _meaningful_segment 把 'cd && X && Y' 拆出"Truecommand" Y
+        2. 对Truecommand做path归一化（/path/.venv/bin/python → 'python'）
+        3. with allowlist 前缀逐条比对（前缀匹配，需要None格边界）
         """
         from arh.runtime.allow_rules import _meaningful_segment, _normalize_token
         import shlex as _shlex
@@ -187,7 +187,7 @@ class ApprovalGate:
             toks = seg.split()
         if not toks:
             return False
-        # 跳过 env VAR=val + sudo + 路径归一化
+        # skip env VAR=val + sudo + path归一化
         i = 0
         while (i < len(toks)
                and "=" in toks[i]
@@ -213,15 +213,15 @@ class ApprovalGate:
         force_allow: bool = False,
         session_id: str = "",
     ) -> tuple[bool, str]:
-        """检查 exec 命令
+        """check exec command
 
-        流程（参考 Claude Code + OpenClaw）：
+        流程 (reference Claude Code + OpenClaw）：
         1. 危险 pattern 拦截（无条件，除非 force_allow=True）
-        2. PermissionMode.YOLO → 直接放行
-        3. PermissionMode.PLAN → 直接拒绝（由调用方转 LLM 友好错误）
-        4. 命中 AllowRuleStore 规则 → 直接放行
-        5. DEFAULT allowlist 模式 & 命令在 allowlist 中 → 直接放行
-        6. 否则走 approval callback（3 选项）；用户选 ALLOW_ALWAYS 则写入规则
+        2. PermissionMode.YOLO → 直接放row
+        3. PermissionMode.PLAN → 直接拒绝（由call方转 LLM 友好error）
+        4. 命中 AllowRuleStore 规则 → 直接放row
+        5. DEFAULT allowlist mode & commandin allowlist 中 → 直接放row
+        6. not则走 approval callback（3 选item）；用户选 ALLOW_ALWAYS 则write规则
 
         Returns:
             (allowed, reason)
@@ -231,9 +231,9 @@ class ApprovalGate:
             dangerous = self.is_dangerous(command)
             if dangerous:
                 self._audit("exec", command, workdir, "denied_dangerous", reason=dangerous)
-                return False, f"拒绝执行：命令匹配危险模式 '{dangerous}'。如确需执行，请人工干预。"
+                return False, f"拒绝execute：command匹配危险mode '{dangerous}'。如确需execute，请人工干预。"
 
-        # 2. PermissionMode YOLO → 放行
+        # 2. PermissionMode YOLO → 放row
         try:
             from arh.runtime.permission_mode import get_state, PermissionMode
             if session_id:
@@ -244,13 +244,13 @@ class ApprovalGate:
                 if st.mode == PermissionMode.PLAN:
                     self._audit("exec", command, workdir, "denied_plan_mode")
                     return False, (
-                        "当前处于 Plan 模式。请先调 exit_plan_mode(summary=...) "
-                        "提交执行计划并等待用户批准。"
+                        "when前处于 Plan mode。请先调 exit_plan_mode(summary=...) "
+                        "提交execute计划并wait用户批准。"
                     )
         except Exception:
             pass
 
-        # 3. AllowRuleStore 命中（上一次按 'a' 允许过同类命令）
+        # 3. AllowRuleStore 命中（上一次按 'a' 允许ed同classcommand）
         try:
             from arh.runtime.allow_rules import allow_rule_store
             rule = allow_rule_store.find_match(command, operation="exec")
@@ -265,7 +265,7 @@ class ApprovalGate:
         except Exception:
             pass
 
-        # 4. security_mode 判断
+        # 4. security_mode determine
         if self.config.security_mode == "full":
             self._audit("exec", command, workdir, "allowed_full")
             return True, "full mode"
@@ -273,28 +273,28 @@ class ApprovalGate:
         if self.config.security_mode == "deny":
             return await self._ask_or_deny(command, workdir, "deny mode")
 
-        # allowlist 模式
+        # allowlist mode
         if self.is_allowlisted(command):
             self._audit("exec", command, workdir, "allowed_allowlist")
             return True, "allowlist match"
 
-        # 不在 allowlist
+        # notin allowlist
         if self.config.ask_mode == "off":
             self._audit("exec", command, workdir, "denied_no_allowlist")
-            return False, "命令不在白名单，且 ask_mode=off"
+            return False, "commandnotin白名单，且 ask_mode=off"
 
         # ask_mode in ('on-miss', 'always')
         return await self._ask_or_deny(command, workdir, "not in allowlist")
 
     async def _ask_or_deny(self, command: str, workdir: str, reason: str) -> tuple[bool, str]:
-        """请求审批（3 选项），无回调则拒绝"""
+        """request审批（3 选item），无回调则拒绝"""
         if self._callback is None:
             self._audit("exec", command, workdir, "denied_no_callback", reason=reason)
-            return False, f"需要审批但未注册回调（{reason}）。可在集成层调用 approval_gate.set_approval_callback() 注册。"
+            return False, f"需要审批但未注册回调（{reason}）。可in集成层call approval_gate.set_approval_callback() 注册。"
 
         req = ApprovalRequest(
             operation="exec",
-            description=f"执行命令：{command[:300]}",
+            description=f"executecommand：{command[:300]}",
             payload={"command": command, "workdir": workdir},
             risk_level="medium",
             allow_always_supported=True,
@@ -302,11 +302,11 @@ class ApprovalGate:
         try:
             ret = await self._callback(req)
         except Exception as e:
-            logger.error(f"[ApprovalGate] 审批回调失败: {e}", exc_info=True)
+            logger.error(f"[ApprovalGate] 审批回调failed: {e}", exc_info=True)
             self._audit("exec", command, workdir, "denied_callback_error", reason=str(e))
-            return False, f"审批回调异常: {e}"
+            return False, f"审批回调exception: {e}"
 
-        # 兼容老 callback 返回 bool
+        # 兼容老 callback return bool
         if isinstance(ret, bool):
             decision = ApprovalDecision.ALLOW_ONCE if ret else ApprovalDecision.DENY
         else:
@@ -314,9 +314,9 @@ class ApprovalGate:
 
         if decision == ApprovalDecision.DENY:
             self._audit("exec", command, workdir, "denied_by_user")
-            return False, "用户拒绝执行"
+            return False, "用户拒绝execute"
 
-        # ALLOW_ALWAYS：写入持久化规则
+        # ALLOW_ALWAYS：write持久化规则
         if decision == ApprovalDecision.ALLOW_ALWAYS:
             try:
                 from arh.runtime.allow_rules import allow_rule_store
@@ -329,7 +329,7 @@ class ApprovalGate:
                 )
                 return True, f"已允许并加入规则 {rule.fingerprint}"
             except Exception as e:
-                logger.warning(f"[ApprovalGate] 写入规则失败: {e}")
+                logger.warning(f"[ApprovalGate] write规则failed: {e}")
                 # 降级为 session 规则
                 try:
                     from arh.runtime.allow_rules import allow_rule_store
@@ -337,16 +337,16 @@ class ApprovalGate:
                 except Exception:
                     pass
                 self._audit("exec", command, workdir, "allowed_session_fallback")
-                return True, "已允许（规则保存失败，降级为 session 级）"
+                return True, "已允许（规则savefailed，降级为 session 级）"
 
         # ALLOW_ONCE
         self._audit("exec", command, workdir, "allowed_once")
         return True, "approved by user (once)"
 
-    # ---- 审计日志 ----
+    # ---- 审计log ----
 
     def _audit(self, operation: str, target: str, workdir: str, decision: str, **extra) -> None:
-        """写入审计日志"""
+        """write审计log"""
         record = {
             "ts": time.time(),
             "iso": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -360,8 +360,8 @@ class ApprovalGate:
             with open(self.config.audit_log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
         except Exception as e:
-            logger.warning(f"[ApprovalGate] 审计日志写入失败: {e}")
+            logger.warning(f"[ApprovalGate] 审计logwritefailed: {e}")
 
 
-# 全局实例
+# globalinstance
 approval_gate = ApprovalGate()

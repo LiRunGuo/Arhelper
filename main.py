@@ -1,18 +1,18 @@
 """
-ARH - AI Research Helper 项目入口
+ARH - AI Research Helper entry point
 
-推荐用法（安装后）：
+Recommended usage (after installation):
     pip install -e .
-    arh              # 默认 = arh chat
-    arh chat         # 交互式对话
-    arh config edit  # 编辑配置
-    arh doctor       # 自检
+    arh              # default = arh chat
+    arh chat         # interactive conversation
+    arh config edit  # edit configuration
+    arh doctor       # self-check
 
-未安装时也能用：
-    python main.py              # = 默认 chat
-    python main.py chat          # 同上
-    python main.py config show   # 查看配置
-    python main.py doctor        # 自检
+Can also be used without installation:
+    python main.py              # = default chat
+    python main.py chat          # same as above
+    python main.py config show   # view configuration
+    python main.py doctor        # self-check
 """
 
 import sys

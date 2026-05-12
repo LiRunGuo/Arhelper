@@ -1,44 +1,44 @@
-"""
-arh/gateway/cli/commands.py — CLI 斜杠命令注册
+"""arh/gateway/cli/commands.py — CLI slash command registration
 
-原 arh/core/app.py 的 _register_gateway_commands + _register_hermes_style_commands
-两个方法共 1500+ 行塞在 ARHApp 类里。Phase 4 拆出来变成模块级函数。
+Originally, _register_gateway_commands + _register_hermes_style_commands from
+arh/core/app.py were two methods totaling 1500+ lines jammed inside the ARHApp
+class. Phase 4 extracted them into module-level functions.
 
-调用方式（ARHApp 内部）::
+Calling convention (inside ARHApp)::
 
     from arh.gateway.cli.commands import register_all_commands
     register_all_commands(app_instance, router_obj, runtime_obj)
 
-参数：
-  app     — ARHApp 实例
-  router  — Router 实例（app.gateway.router 的快捷引用）
-  runtime — AgentRuntime 实例
+Parameters:
+  app     — ARHApp instance
+  router  — Router instance (shortcut to app.gateway.router)
+  runtime — AgentRuntime instance
 
-职责：
-- 把 51 个 / 命令处理器注册到 router
-- 每个 skill 额外注册为 /<skill-name> 命令
-- 补 Hermes 风格的高频命令（clear/history/save/title/branch/...）
+Responsibilities:
+- Register 51+ / command handlers on the router
+- Register each skill as a /<skill-name> command
+- Add Hermes-style high-frequency commands (clear/history/save/title/branch/...)
 """
 
 def _register_gateway_commands(app, router, runtime) -> None:
-    """注册 / 前缀的快捷命令到 Gateway router
+    """Register slash-prefixed shortcut commands on the Gateway router
 
-    当前提供：
-    - /resume <task_id>  — 从 checkpoint 恢复任务
-    - /tasks             — 列出当前会话的 TODO
-    - /checkpoints       — 列出最近的 checkpoint
+    Currently provides:
+    - /resume <task_id>  — resume a task from a checkpoint
+    - /tasks             — list TODOs for the current session
+    - /checkpoints       — list recent checkpoints
     """
     
     async def cmd_resume(message, session, args):
         args = args.strip()
         if not args:
-            return "用法: /resume <task_id>"
+            return "Usage: /resume <task_id>"
         try:
             task_id = int(args.split()[0])
         except ValueError:
-            return f"task_id 必须是整数: {args!r}"
+            return f"task_id must be an integer: {args!r}"
 
-        # 注入 contextvar 后调 runtime.resume
+        # Inject contextvars then call runtime.resume
         from arh.runtime.current import (
             set_current_runtime, set_current_session,
             reset_current_runtime, reset_current_session,
@@ -52,15 +52,15 @@ def _register_gateway_commands(app, router, runtime) -> None:
             reset_current_session(sess_tok)
 
         if response.is_error:
-            return f"resume 失败: {response.error_message}"
-        return f"[已从 task #{task_id} 恢复] turns={response.turns}\n\n{response.reply}"
+            return f"resume failed: {response.error_message}"
+        return f"[Resumed from task #{task_id}] turns={response.turns}\n\n{response.reply}"
 
     async def cmd_tasks(message, session, args):
         from arh.runtime.task_store import task_store
         tasks = task_store.list(session_id=session.session_id, limit=50)
         if not tasks:
-            return "当前会话暂无任务"
-        lines = [f"会话 {session.session_id} 的任务（{len(tasks)} 个）："]
+            return "No tasks in the current session"
+        lines = [f"Session {session.session_id} tasks ({len(tasks)}):"]
         for t in tasks:
             lines.append(f"  {t.to_summary()}")
         return "\n".join(lines)
@@ -69,21 +69,21 @@ def _register_gateway_commands(app, router, runtime) -> None:
         from arh.runtime.checkpoint import checkpoint_store
         recent = checkpoint_store.list_recent(limit=20)
         if not recent:
-            return "暂无 checkpoint"
-        lines = [f"最近 {len(recent)} 个 checkpoint:"]
+            return "No checkpoints yet"
+        lines = [f"Recent {len(recent)} checkpoints:"]
         for r in recent:
             lines.append(
                 f"  task #{r['task_id']:<5} turn={r['turn']:<3} "
                 f"saved={r['saved_at_iso']}"
             )
-        lines.append("\n用 /resume <task_id> 恢复某个任务")
+        lines.append("\nUse /resume <task_id> to resume a task")
         return "\n".join(lines)
 
     router.register_command("/resume", cmd_resume)
     router.register_command("/tasks", cmd_tasks)
     router.register_command("/checkpoints", cmd_checkpoints)
 
-    # Phase M: /llm 运行时配置管理
+    # Phase M: /llm runtime configuration management
     async def cmd_llm(message, session, args):
         from arh.llm.runtime_override import get_runtime_override
         from arh.llm.provider_registry import provider_registry
@@ -91,10 +91,10 @@ def _register_gateway_commands(app, router, runtime) -> None:
         ov = get_runtime_override()
         args = args.strip()
         if not args or args == "show":
-            lines = ["运行时 LLM 覆盖配置:"]
+            lines = ["Runtime LLM override configuration:"]
             lines.append(ov.show())
             lines.append("")
-            lines.append("Provider 健康状态:")
+            lines.append("Provider health status:")
             for p in provider_registry.list_all():
                 lines.append(f"  {p.to_summary()}")
             return "\n".join(lines)
@@ -102,36 +102,36 @@ def _register_gateway_commands(app, router, runtime) -> None:
             # set model=xxx / set temperature=0.5
             kv = args[4:].strip()
             if "=" not in kv:
-                return "用法: /llm set <key>=<value>"
+                return "Usage: /llm set <key>=<value>"
             k, v = kv.split("=", 1)
             ov.set(k.strip(), v.strip())
             ov.save()
-            # 配置变更失效 ProviderCache，下次 dispatch 用新配置重建
+            # Invalidate ProviderCache on config change; next dispatch rebuilds with new config
             from arh.llm.provider_cache import invalidate as invalidate_provider_cache
             invalidate_provider_cache()
-            return f"✓ 已设置 {k.strip()}={v.strip()!r}（持久化到 data/llm_state/runtime.json）"
+            return f"✓ Set {k.strip()}={v.strip()!r} (persisted to data/llm_state/runtime.json)"
         elif args.startswith("unset "):
             k = args[6:].strip()
             ov.unset(k)
             ov.save()
             from arh.llm.provider_cache import invalidate as invalidate_provider_cache
             invalidate_provider_cache()
-            return f"✓ 已取消 {k}"
+            return f"✓ Unset {k}"
         elif args == "probe":
             await provider_registry.probe_all()
-            return "✓ 已重新探测，用 /llm show 查看"
+            return "✓ Re-probed. Use /llm show to view."
         else:
             return (
-                "用法:\n"
-                "  /llm show               查看当前覆盖 + Provider 状态\n"
-                "  /llm set key=value      设置覆盖（持久化）\n"
-                "  /llm unset key          取消某项覆盖\n"
-                "  /llm probe              重新探测 Provider"
+                "Usage:\n"
+                "  /llm show               view current overrides + Provider status\n"
+                "  /llm set key=value       set an override (persisted)\n"
+                "  /llm unset key           unset an override\n"
+                "  /llm probe               re-probe providers"
             )
 
     router.register_command("/llm", cmd_llm)
 
-    # /mode — 切换 PermissionMode
+    # /mode — switch PermissionMode
     async def cmd_mode(message, session, args):
         from arh.runtime.permission_mode import (
             get_state, set_mode, PermissionMode, describe,
@@ -140,128 +140,128 @@ def _register_gateway_commands(app, router, runtime) -> None:
         st = get_state(session.session_id)
 
         if not args:
-            # 显示当前
-            lines = [f"当前权限模式：**{st.mode.value}** — {describe(st.mode)}"]
+            # Show current
+            lines = [f"Current permission mode: **{st.mode.value}** — {describe(st.mode)}"]
             if st.mode == PermissionMode.PLAN:
-                lines.append(f"  进入原因：{st.plan_reason or '-'}")
+                lines.append(f"  Reason: {st.plan_reason or '-'}")
             lines.append("")
-            lines.append("可切换：")
+            lines.append("Available modes:")
             for m in (PermissionMode.DEFAULT, PermissionMode.PLAN,
                       PermissionMode.ACCEPT_EDITS, PermissionMode.YOLO):
-                marker = " ← 当前" if m == st.mode else ""
+                marker = " ← current" if m == st.mode else ""
                 lines.append(f"  /mode {m.value:<14} {describe(m)}{marker}")
             return "\n".join(lines)
 
         try:
             new_mode = PermissionMode(args)
         except ValueError:
-            return f"未知模式 {args!r}。可选：default / plan / accept_edits / yolo"
-        set_mode(session.session_id, new_mode, reason="用户命令切换")
-        return f"✓ 已切换到 **{new_mode.value}** 模式 — {describe(new_mode)}"
+            return f"Unknown mode {args!r}. Options: default / plan / accept_edits / yolo"
+        set_mode(session.session_id, new_mode, reason="user command switch")
+        return f"✓ Switched to **{new_mode.value}** mode — {describe(new_mode)}"
 
     router.register_command("/mode", cmd_mode)
 
-    # /allow-rules — 查看/清理持久化 allow 规则
+    # /allow-rules — view/manage persisted allow rules
     async def cmd_allow_rules(message, session, args):
         from arh.runtime.allow_rules import allow_rule_store
         args = args.strip()
         if not args or args == "list":
             rules = allow_rule_store.list_all()
             if not rules:
-                return "当前没有命令审批规则（没有用过 'a' 永久允许）。"
-            lines = [f"命令审批规则（{len(rules)} 条）："]
+                return "No command approval rules (never used 'a' for permanent allow)."
+            lines = [f"Command approval rules ({len(rules)}):"]
             for r in rules:
-                scope_tag = "🌐持久" if r.is_persistent() else "⌛会话"
+                scope_tag = "🌐persistent" if r.is_persistent() else "⌛session"
                 lines.append(
-                    f"  {scope_tag} {r.fingerprint:<40} 命中 {r.hit_count} 次"
+                    f"  {scope_tag} {r.fingerprint:<40} hit {r.hit_count} times"
                     f"  sample={r.sample_command[:60]!r}"
                 )
             lines.append("")
-            lines.append("用 /allow-rules remove <fingerprint> 删除某条规则")
-            lines.append("用 /allow-rules clear-session 清空本次会话规则")
+            lines.append("Use /allow-rules remove <fingerprint> to delete a rule")
+            lines.append("Use /allow-rules clear-session to clear session rules")
             return "\n".join(lines)
         if args == "clear-session":
             allow_rule_store.clear_session()
-            return "✓ 已清空 session 规则（持久化规则保留）"
+            return "✓ Cleared session rules (persistent rules kept)"
         if args.startswith("remove "):
             fp = args[len("remove "):].strip()
             if allow_rule_store.remove(fp):
-                return f"✓ 已删除规则 {fp}"
-            return f"未找到规则 {fp}"
+                return f"✓ Deleted rule {fp}"
+            return f"Rule not found: {fp}"
         return (
-            "用法:\n"
-            "  /allow-rules                      查看规则\n"
-            "  /allow-rules clear-session         清空 session 规则\n"
-            "  /allow-rules remove <fingerprint>  删除某条规则"
+            "Usage:\n"
+            "  /allow-rules                      view rules\n"
+            "  /allow-rules clear-session         clear session rules\n"
+            "  /allow-rules remove <fingerprint>  delete a specific rule"
         )
 
     router.register_command("/allow-rules", cmd_allow_rules)
 
-    # ============ 新增基础命令（参考 hermes-agent CLI） ============
+    # ============ Basic commands (ported from hermes-agent CLI) ============
 
-    # /help — 列出所有命令
+    # /help — list all commands
     async def cmd_help(message, session, args):
         cmds = sorted(router._command_handlers.keys())
-        lines = ["**ARH 可用命令**", ""]
+        lines = ["**ARH Available Commands**", ""]
         descriptions = {
-            "/help":         "列出所有命令",
-            "/status":       "会话详情（ID / 模型 / workspace / 累计）",
-            "/copy":         "复制最后一条回复到剪贴板（/copy [N]）",
+            "/help":         "List all commands",
+            "/status":       "Session details (ID / model / workspace / totals)",
+            "/copy":         "Copy last assistant reply to clipboard (/copy [N])",
             # ===== Session =====
-            "/new":          "开新会话（清空当前对话）",
-            "/reset":        "同 /new",
-            "/clear":        "清屏 + 开新会话",
-            "/history":      "显示对话历史（/history [N]）",
-            "/save":         "保存当前对话为 markdown 文件",
-            "/retry":        "重发上一轮 user 消息",
-            "/undo":         "撤回最后一对 user+assistant",
-            "/title":        "重命名当前 conversation",
-            "/branch":       "分支会话（基于当前历史 fork）",
-            "/fork":         "同 /branch",
-            "/compress":     "手动压缩对话历史（节省 tokens）",
-            "/snap":         "快照（提示用 arh backup）",
-            "/snapshot":     "同 /snap",
-            "/stop":         "中止当前正在执行的 turn",
-            "/background":   "后台执行 prompt（不阻塞当前会话）",
-            "/bg":           "同 /background",
-            "/btw":          "顺带问个旁支问题（不进 history）",
-            "/agents":       "同 /tasks",
-            "/tasks":        "列出当前会话的 TODO",
-            "/queue":        "排队下一轮（不打断当前 turn）",
-            "/q":            "同 /queue",
-            "/steer":        "工具调用边界注入指令（实时调整方向）",
-            "/resume":       "从 checkpoint 恢复任务",
+            "/new":          "Start a new session (clear current conversation)",
+            "/reset":        "Same as /new",
+            "/clear":        "Clear screen + start new session",
+            "/history":      "Show conversation history (/history [N])",
+            "/save":         "Save current conversation as markdown file",
+            "/retry":        "Resend the last user message",
+            "/undo":         "Undo the last user+assistant pair",
+            "/title":        "Rename the current conversation",
+            "/branch":       "Branch session (fork based on current history)",
+            "/fork":         "Same as /branch",
+            "/compress":     "Manually compress conversation history (save tokens)",
+            "/snap":         "Snapshot (hint: use arh backup)",
+            "/snapshot":     "Same as /snap",
+            "/stop":         "Abort the currently executing turn",
+            "/background":   "Run prompt in background (non-blocking)",
+            "/bg":           "Same as /background",
+            "/btw":          "Ask a side question (not stored in history)",
+            "/agents":       "Same as /tasks",
+            "/tasks":        "List TODOs for the current session",
+            "/queue":        "Queue next turn (does not interrupt current turn)",
+            "/q":            "Same as /queue",
+            "/steer":        "Inject steering at tool-call boundaries (real-time)",
+            "/resume":       "Resume a task from checkpoint",
             # ===== Info =====
-            "/profile":      "显示 ARH_HOME / 当前 profile",
-            "/usage":        "显示当前会话 token / 工具统计",
-            "/insights":     "跨会话累计统计 + 估算成本",
-            "/platforms":    "显示通道/messaging 状态",
-            "/gateway":      "同 /platforms",
-            "/debug":        "生成调试报告（环境 + 最近日志）",
+            "/profile":      "Show ARH_HOME / current profile",
+            "/usage":        "Show current session token / tool stats",
+            "/insights":     "Cross-session cumulative stats + estimated cost",
+            "/platforms":    "Show channel/messaging status",
+            "/gateway":      "Same as /platforms",
+            "/debug":        "Generate debug report (environment + recent logs)",
             # ===== Configuration =====
-            "/config":       "显示当前配置",
-            "/model":         "切换 LLM 模型（/model gpt-4）",
-            "/provider":     "同 /model",
-            "/personality":  "切换 AI 人格（持久化到当前对话）",
-            "/verbose":      "切换工具进度详细度",
-            "/yolo":         "切到 YOLO 模式（同 /mode yolo）",
-            "/mode":         "切换权限模式（default/plan/accept_edits/yolo）",
-            "/allow-rules":  "查看/管理命令审批记忆",
-            "/llm":          "查看/修改 LLM 提供商配置",
+            "/config":       "Show current configuration",
+            "/model":        "Switch LLM model (/model gpt-4)",
+            "/provider":     "Same as /model",
+            "/personality":  "Switch AI personality (persisted to current conversation)",
+            "/verbose":      "Toggle tool progress verbosity",
+            "/yolo":         "Switch to YOLO mode (same as /mode yolo)",
+            "/mode":         "Switch permission mode (default/plan/accept_edits/yolo)",
+            "/allow-rules":  "View/manage command approval memory",
+            "/llm":          "View/modify LLM provider configuration",
             # ===== Tools & Skills =====
-            "/tools":        "列出可用工具",
-            "/toolsets":     "同 /tools",
-            "/skills":       "列出已加载 skill（/<name> 直接调用）",
-            "/cron":         "查看定时任务",
-            "/reload":       "重新加载 .env",
-            "/plugins":      "列出已加载插件",
-            "/checkpoints":  "列出最近的 checkpoint",
-            "/env":          "查看/重新探测环境信息",
+            "/tools":        "List available tools",
+            "/toolsets":     "Same as /tools",
+            "/skills":       "List loaded skills (use /<name> to invoke)",
+            "/cron":         "View scheduled tasks",
+            "/reload":       "Reload .env",
+            "/plugins":      "List loaded plugins",
+            "/checkpoints":  "List recent checkpoints",
+            "/env":          "View/re-probe environment info",
             # ===== Exit =====
-            "/exit":         "退出 CLI（同 /quit）",
-            "/quit":         "退出 CLI",
+            "/exit":         "Exit CLI (same as /quit)",
+            "/quit":         "Exit CLI",
         }
-        # 按 hermes 风格分类展示
+        # Display in hermes-style categories
         CATEGORIES = [
             ("Session", [
                 "/new", "/reset", "/clear", "/history", "/save",
@@ -297,29 +297,29 @@ def _register_gateway_commands(app, router, runtime) -> None:
                     continue
                 desc = descriptions.get(c, "")
                 placed.add(c)
-                # Hermes 风格：命令左对齐 16 字符，" - " 分隔 description
+                # Hermes style: command left align 16 chars, " - " separator description
                 lines.append(f"    {c:<16} - {desc}")
             lines.append("")
 
-        # 剩余命令（包括 /<skill-name>）单独一组
+        # Remaining commands (including /<skill-name>) in a separate group
         remaining = sorted(c for c in cmds if c not in placed)
         if remaining:
             lines.append(f"  ── Skill Commands ({len(remaining)}) ──")
-            # 命令名最大长度（用于对齐）
+            # Max command name length (for alignment)
             max_cmd_len = max(len(c) for c in remaining)
-            # 描述预算：总行宽 80 - 缩进 4 - 命令 - " - " 3 = 剩余
-            # 中文字符按 2 宽度算
+            # Description budget: total line width 80 - indent 4 - command - " - " 3 = remaining
+            # CJK characters count as 2 width
             desc_budget_chars = max(40, 76 - 4 - max_cmd_len - 3)
 
             def _cjk_width(s):
-                """估算字符串显示宽度（中文 2，英文 1）"""
+                """Estimate display width of a string (CJK=2, ASCII=1)"""
                 w = 0
                 for ch in s:
                     w += 2 if ord(ch) > 0x4E00 else 1
                 return w
 
             def _trunc_by_width(s, budget):
-                """按显示宽度截断字符串"""
+                """Truncate string by display width"""
                 w = 0
                 out = []
                 for ch in s:
@@ -344,7 +344,7 @@ def _register_gateway_commands(app, router, runtime) -> None:
                         )
                         if skill:
                             tag = "🧠" if "learned" in (skill.file_path or "") else "⚡"
-                            # 只取描述的主干（截第一个句号/"——"/逗号）
+                            # Take the main stem of the description (first period/em-dash/comma)
                             raw = (skill.description or "").strip()
                             for sep in ("——", "。", "；", ",", " / "):
                                 if sep in raw:
@@ -358,60 +358,60 @@ def _register_gateway_commands(app, router, runtime) -> None:
             lines.append("")
 
         lines.append("Tips:")
-        lines.append("  • 按 `a` 让同类 exec 命令永久免审批")
-        lines.append("  • `Alt+Enter` / `Esc+Enter` 输入换行；`Enter` 直接提交")
-        lines.append("  • 输入 `/` 触发命令补全")
+        lines.append("  • Press `a` to permanently exempt similar exec commands from approval")
+        lines.append("  • `Alt+Enter` / `Esc+Enter` for newline; `Enter` to submit")
+        lines.append("  • Type `/` to trigger command completion")
         return "\n".join(lines)
 
     router.register_command("/help", cmd_help)
 
-    # /new /reset — 清空当前会话
+    # /new /reset — clear current session
     async def cmd_new(message, session, args):
         from arh.data.conversation import conversation_manager
         from arh.runtime.task_store import task_store
         from arh.runtime.permission_mode import set_mode, PermissionMode
 
         cleared = []
-        # 关闭当前 conversation
+        # Close current conversation
         if session.conversation_id:
             try:
                 conversation_manager._deactivate_conversation(session.conversation_id)
-                cleared.append("对话历史")
+                cleared.append("conversation history")
             except Exception as e:
-                logger.debug(f"关闭对话失败: {e}")
-            # 让下次写入新建一个
+                logger.debug(f"Failed to close conversation: {e}")
+            # Next write will create a new one
             session.conversation_id = None
 
-        # 清当前 session 的所有 task
+        # Clear all tasks for this session
         try:
             tasks = task_store.list(session_id=session.session_id, limit=200)
             for t in tasks:
                 if t.status in ("pending", "in_progress"):
                     task_store.update(t.id, status="deleted")
             if tasks:
-                cleared.append(f"{len(tasks)} 个 task")
+                cleared.append(f"{len(tasks)} task(s)")
         except Exception as e:
-            logger.debug(f"清 task 失败: {e}")
+            logger.debug(f"Failed to clear tasks: {e}")
 
-        # 重置 PermissionMode 到 default
-        set_mode(session.session_id, PermissionMode.DEFAULT, reason="/new 重置")
+        # Reset PermissionMode to default
+        set_mode(session.session_id, PermissionMode.DEFAULT, reason="/new reset")
 
         if not cleared:
-            return "✓ 当前会话已是空的"
-        return f"✓ 已清空：{' / '.join(cleared)}。下次输入即开新对话。"
+            return "✓ Current session is already empty"
+        return f"✓ Cleared: {' / '.join(cleared)}. Next input starts a new conversation."
 
     router.register_command("/new", cmd_new)
     router.register_command("/reset", cmd_new)
 
-    # /retry — 重发最后一条 user 消息
+    # /retry — Resend last user message
     async def cmd_retry(message, session, args):
         from arh.data.conversation import conversation_manager
         if not session.conversation_id:
-            return "✗ 当前没有活跃对话，没有可重试的消息"
+            return "✗ No active conversation; nothing to retry"
         history = conversation_manager.get_history(session.conversation_id, max_turns=200)
         if not history:
-            return "✗ 对话为空，无可重试"
-        # 找最后一个 user 消息
+            return "✗ Conversation empty; nothing to retry"
+        # Find the last user message
         last_user = None
         last_user_idx = -1
         for i in range(len(history) - 1, -1, -1):
@@ -420,8 +420,8 @@ def _register_gateway_commands(app, router, runtime) -> None:
                 last_user_idx = i
                 break
         if not last_user:
-            return "✗ 未找到 user 消息"
-        # 删除该 user 之后的所有消息
+            return "✗ No user message found"
+        # Delete all messages after that user message
         new_history = history[:last_user_idx]
         conv = conversation_manager._get_conversation(session.conversation_id)
         if conv:
@@ -429,51 +429,51 @@ def _register_gateway_commands(app, router, runtime) -> None:
             conversation_manager._save_conversation(conv)
             conversation_manager._conv_cache[session.conversation_id] = conv
         return (
-            f"✓ 已撤回最后一轮。请重新发送您的消息（上一条是："
-            f"{last_user.get('content', '')[:80]}...）"
+            f"✓ Last round undone. Please re-send your message (previous was: "
+            f"{last_user.get('content', '')[:80]}...)"
         )
 
     router.register_command("/retry", cmd_retry)
 
-    # /undo — 撤回最后一对 user+assistant
+    # /undo — undo the last user+assistant pair
     async def cmd_undo(message, session, args):
         from arh.data.conversation import conversation_manager
         if not session.conversation_id:
-            return "✗ 当前没有活跃对话"
+            return "✗ No active conversation"
         history = conversation_manager.get_history(session.conversation_id, max_turns=200)
         if len(history) < 2:
-            return "✗ 对话不足一轮，无可撤回"
-        # 删最后两条
+            return "✗ Less than one round; nothing to undo"
+        # Remove last two entries
         new_history = history[:-2]
         conv = conversation_manager._get_conversation(session.conversation_id)
         if conv:
             conv.history = new_history
             conversation_manager._save_conversation(conv)
             conversation_manager._conv_cache[session.conversation_id] = conv
-        return f"✓ 已撤回最后 1 轮（保留 {len(new_history)} 条历史）"
+        return f"✓ Undone last 1 round ({len(new_history)} history entries retained)"
 
     router.register_command("/undo", cmd_undo)
 
-    # /stop — 中止当前 turn
+    # /stop — abort current turn
     async def cmd_stop(message, session, args):
         scope = getattr(runtime, "_current_abort_scope", None)
         if scope is None:
-            return "✗ 当前没有正在执行的 turn"
+            return "✗ No turn currently executing"
         try:
-            scope.abort(reason="用户 /stop 中止")
-            return "✓ 已发送中止信号，当前 turn 会在下一次工具调用边界停止"
+            scope.abort(reason="user /stop abort")
+            return "✓ Abort signal sent; current turn will stop at the next tool-call boundary"
         except Exception as e:
-            return f"✗ 中止失败: {e}"
+            return f"✗ Abort failed: {e}"
 
     router.register_command("/stop", cmd_stop)
 
-    # /usage — 当前会话 token 统计（极简一行）
-    # 价格表（USD per 1M tokens，粗略估算）
+    # /usage — current session token stats (single line)
+    # Price table (USD per 1M tokens, rough estimate)
     _PRICE_TABLE_USD_PER_1M = {
         "gpt-4": 30.0, "gpt-4o": 5.0, "gpt-4-turbo": 10.0,
         "gpt-3.5-turbo": 1.0,
         "claude-opus": 15.0, "claude-sonnet": 3.0, "claude-haiku": 0.25,
-        "minimax/minimax-m2.7": 1.5,  # 估算
+        "minimax/minimax-m2.7": 1.5,  # estimate
         "moonshot": 1.5,
         "qwen": 1.0,
         "default": 2.0,
@@ -498,17 +498,17 @@ def _register_gateway_commands(app, router, runtime) -> None:
         cost_usd = _estimate_cost_usd(model, tokens)
         cost_cny = cost_usd * 7.2
         return (
-            f"📊 当前会话："
+            f"📊 Current session: "
             f"{tokens:,} tokens · "
             f"{turns} turns · "
-            f"{tool_calls} 次工具 · "
+            f"{tool_calls} tool calls · "
             f"≈ ${cost_usd:.4f} (¥{cost_cny:.3f}) "
             f"@ {model}"
         )
 
     router.register_command("/usage", cmd_usage)
 
-    # /insights — 跨会话累计（极简一行，参考用户选择）
+    # /insights — cross-session cumulative stats (single line, references user preference)
     async def cmd_insights(message, session, args):
         try:
             days = int(args.strip()) if args.strip() else 7
@@ -531,61 +531,61 @@ def _register_gateway_commands(app, router, runtime) -> None:
                 total_msgs = sum(len(c.history or []) for c in convs)
                 total_tokens = sum((c.token_usage or 0) for c in convs)
         except Exception as e:
-            logger.warning(f"insights 查询失败: {e}")
+            logger.warning(f"insights query failed: {e}")
 
         cfg = get_config()
         cost_usd = _estimate_cost_usd(cfg.llm.model, total_tokens)
         cost_cny = cost_usd * 7.2
         return (
-            f"📈 近 {days} 天："
-            f"{total_convs} 会话 · "
-            f"{total_msgs} 条消息 · "
+            f"📈 Last {days} days: "
+            f"{total_convs} conversations · "
+            f"{total_msgs} messages · "
             f"{total_tokens:,} tokens · "
             f"≈ ${cost_usd:.3f} (¥{cost_cny:.2f})"
         )
 
     router.register_command("/insights", cmd_insights)
 
-    # /compress — 手动触发上下文压缩（参考 hermes /compress）
+    # /compress — manually trigger context compression (ported from hermes /compress)
     async def cmd_compress(message, session, args):
-        """手动压缩当前对话历史"""
+        """Manually compress current conversation history"""
         from arh.data.conversation import conversation_manager
         from arh.core.context_engine import ContextEngine, _count_tokens_simple
         from arh.core.config import get_config
         from arh.llm.registry import llm_registry
 
         if not session.conversation_id:
-            return "✗ 当前没有活跃对话"
+            return "✗ No active conversation"
 
         history = conversation_manager.get_history(
             session.conversation_id, max_turns=200,
         )
         if len(history) < 4:
-            return f"✗ 对话太短（{len(history)} 条），无需压缩"
+            return f"✗ Conversation too short ({len(history)} entries); no compression needed"
 
         tokens_before = _count_tokens_simple(history)
 
-        # 准备 provider
+        # Prepare provider
         cfg = get_config()
         provider_cls = llm_registry.get(cfg.llm.provider)
         provider = provider_cls(cfg.llm.model_dump()) if provider_cls else None
 
-        # 强制压缩（设小阈值）
+        # Force compression (set small threshold)
         engine = ContextEngine(
             provider=provider,
-            max_tokens=1,           # 强制触发
+            max_tokens=1,           # force trigger
             keep_recent_turns=3,
         )
         try:
             new_history = await engine.compact(history)
         except Exception as e:
-            return f"✗ 压缩失败: {e}"
+            return f"✗ Compression failed: {e}"
 
         tokens_after = _count_tokens_simple(new_history)
         saved = tokens_before - tokens_after
         ratio = (saved / tokens_before * 100) if tokens_before else 0
 
-        # 写回 conversation
+        # Write back to conversation
         conv = conversation_manager._get_conversation(session.conversation_id)
         if conv:
             conv.history = new_history
@@ -593,14 +593,14 @@ def _register_gateway_commands(app, router, runtime) -> None:
             conversation_manager._conv_cache[session.conversation_id] = conv
 
         return (
-            f"✓ 已压缩：{len(history)} → {len(new_history)} 条 · "
+            f"✓ Compressed: {len(history)} → {len(new_history)} entries · "
             f"{tokens_before} → {tokens_after} tokens · "
-            f"节省 {saved} tokens ({ratio:.1f}%)"
+            f"saved {saved} tokens ({ratio:.1f}%)"
         )
 
     router.register_command("/compress", cmd_compress)
 
-    # /personality — 切换 AI 人格（对当前对话持久化）
+    # /personality — switch AI personality (persisted for current conversation)
     async def cmd_personality(message, session, args):
         from arh.interaction.persona import persona_manager
         from arh.data.conversation import conversation_manager
@@ -608,29 +608,29 @@ def _register_gateway_commands(app, router, runtime) -> None:
         args = args.strip()
         personas = persona_manager.list_all()
         if not args:
-            # 显示当前 + 可选列表
+            # Show current + available list
             conv_id = session.conversation_id
             current = persona_manager.resolve_for_conversation(conv_id=conv_id)
             cur_id = current.id if current else "?"
-            lines = [f"当前人格：**{cur_id}** — {current.name if current else ''}", ""]
-            lines.append("可选人格：")
+            lines = [f"Current personality: **{cur_id}** — {current.name if current else ''}", ""]
+            lines.append("Available personalities:")
             for p in personas:
-                marker = " ← 当前" if p.id == cur_id else ""
+                marker = " ← current" if p.id == cur_id else ""
                 desc = (p.description or p.system_prompt[:60] + "...") if hasattr(p, 'description') else ""
                 lines.append(f"  /personality {p.id:<14} {desc}{marker}")
             lines.append("")
-            lines.append("提示：可创建自定义人格 `/personality create <id> <system_prompt>`（暂未实现）")
+            lines.append("Tip: create a custom personality with `/personality create <id> <system_prompt>` (not yet implemented)")
             return "\n".join(lines)
 
-        # 切换
+        # Switch
         target = persona_manager.get(args)
         if target is None:
             avail = ", ".join(p.id for p in personas)
-            return f"✗ 未找到人格 '{args}'。可选: {avail}"
+            return f"✗ Personality '{args}' not found. Available: {avail}"
 
-        # 持久化到当前 conversation
+        # Persist to current conversation
         if not session.conversation_id:
-            # 还没有 conversation —— 先创建一个
+            # No conversation yet — create one first
             session.conversation_id = conversation_manager.new_conversation(
                 session.user_id or "_default",
             )
@@ -642,23 +642,23 @@ def _register_gateway_commands(app, router, runtime) -> None:
             conversation_manager._conv_cache[session.conversation_id] = conv
 
         return (
-            f"✓ 已切换到人格 **{target.id}**：{target.name}\n"
-            f"下一轮起 system prompt 会注入此人格"
+            f"✓ Switched to personality **{target.id}**: {target.name}\n"
+            f"From the next round, system prompt will inject this personality"
         )
 
     router.register_command("/personality", cmd_personality)
 
-    # ============ /queue /steer /btw 高级交互（参考 hermes） ============
+    # ============ /queue /steer /btw advanced interactions (ported from hermes) ============
 
-    # /queue <prompt> — 排队下一轮（不打断当前 turn）
+    # /queue <prompt> — queue next turn (does not interrupt current turn)
     async def cmd_queue(message, session, args):
         args = args.strip()
         if not args:
             from arh.runtime.interaction_buffer import peek_queued
             q = peek_queued(session.session_id)
             if not q:
-                return "（队列为空。用法：`/queue <下一轮要问的内容>`）"
-            lines = [f"📬 队列中 {len(q)} 条："]
+                return "(Queue is empty. Usage: `/queue <content for next turn>`)"
+            lines = [f"📬 {len(q)} items in queue:"]
             for i, p in enumerate(q, 1):
                 lines.append(f"  {i}. {p[:80]}{'...' if len(p) > 80 else ''}")
             return "\n".join(lines)
@@ -666,21 +666,21 @@ def _register_gateway_commands(app, router, runtime) -> None:
         from arh.runtime.interaction_buffer import push_queued
         n = push_queued(session.session_id, args)
         return (
-            f"✓ 已加入队列（位置 #{n}）。"
-            f"当前 turn 完成后会作为新 prompt 自动发起。"
+            f"✓ Added to queue (position #{n}). "
+            f"It will be dispatched as a new prompt once the current turn finishes."
         )
 
     router.register_command("/queue", cmd_queue)
 
-    # /steer <prompt> — 工具调用边界注入指令（实时影响 LLM）
+    # /steer <prompt> — inject steering at tool-call boundaries (affects LLM in real time)
     async def cmd_steer(message, session, args):
         args = args.strip()
         if not args:
             from arh.runtime.interaction_buffer import peek_steer
             s = peek_steer(session.session_id)
             if not s:
-                return "（暂无 steer 消息。用法：`/steer <临时指导，比如：跳过 SVC，专注 RandomForest>`）"
-            lines = [f"🎯 待注入 steer 消息 {len(s)} 条："]
+                return "(No steer messages. Usage: `/steer <temporary guidance, e.g.: skip SVC, focus on RandomForest>`)"
+            lines = [f"🎯 {len(s)} pending steer message(s):"]
             for i, p in enumerate(s, 1):
                 lines.append(f"  {i}. {p[:80]}")
             return "\n".join(lines)
@@ -688,75 +688,75 @@ def _register_gateway_commands(app, router, runtime) -> None:
         from arh.runtime.interaction_buffer import push_steer
         n = push_steer(session.session_id, args)
         return (
-            f"✓ Steer 已注入（队列 #{n}）。"
-            f"下个工具调用 turn 开始时会注入到 LLM 的 system message。"
+            f"✓ Steer injected (queue #{n}). "
+            f"It will be injected into the LLM's system message at the start of the next tool-call turn."
         )
 
     router.register_command("/steer", cmd_steer)
 
-    # /btw <question> — 旁支问题（不进 conversation history）
+    # /btw <question> — side question (not stored in conversation history)
     async def cmd_btw(message, session, args):
         args = args.strip()
         if not args:
-            return "用法：`/btw <临时问题>` —— 不会进入对话历史，独立回答"
+            return "Usage: `/btw <temporary question>` — won't enter conversation history; answered independently"
 
-        # fork 一个轻量 dispatch：直接调 provider，不走 agent_loop / 工具
+        # Fork a lightweight dispatch: call provider directly, bypass agent_loop / tools
         from arh.core.config import get_config
         from arh.llm.registry import llm_registry
         cfg = get_config()
         provider_cls = llm_registry.get(cfg.llm.provider)
         if provider_cls is None:
-            return "✗ LLM provider 未注册"
+            return "✗ LLM provider not registered"
         provider = provider_cls(cfg.llm.model_dump())
 
         try:
             resp = await provider.chat(messages=[
-                {"role": "system", "content": "用一段简短回答（≤200 字），不调用工具。"},
+                {"role": "system", "content": "Answer concisely in one paragraph (≤200 words); do not call tools."},
                 {"role": "user", "content": args},
             ])
-            return f"💬 BTW 回答（不进 history）：\n\n{resp.content or '(空回复)'}"
+            return f"💬 BTW answer (not stored in history):\n\n{resp.content or '(empty reply)'}"
         except Exception as e:
-            return f"✗ BTW 调用失败: {e}"
+            return f"✗ BTW call failed: {e}"
 
     router.register_command("/btw", cmd_btw)
 
-    # /skills — 列出已加载的 skill
+    # /skills — list loaded skills
     async def cmd_skills(message, session, args):
         from arh.skills.loader import skill_loader
         names = skill_loader.list_skills()
         if not names:
-            return "（没有已加载的 skill）"
-        lines = [f"**{len(names)} 个已加载 skill**", ""]
+            return "(No loaded skills)"
+        lines = [f"**{len(names)} loaded skills**", ""]
         for name in sorted(names):
             skill = skill_loader.get(name)
             desc = skill.description if skill else ""
-            # 标记 learned
+            # Mark learned skills
             tag = ""
             if skill and "learned" in (skill.file_path or ""):
                 tag = " 🧠"
             lines.append(f"  `{name}`{tag} — {desc[:80]}")
         lines.append("")
-        lines.append("提示：可在对话中说 \"用 <skill-name> skill 来 ...\" 让 LLM 调用")
+        lines.append('Tip: tell the LLM "use the <skill-name> skill to ..." in conversation')
         return "\n".join(lines)
 
     router.register_command("/skills", cmd_skills)
 
-    # /env — 查看 / 重新探测环境
+    # /env — view / re-probe environment
     async def cmd_env(message, session, args):
         from arh.runtime.env_snapshot import get_snapshot, clear_snapshot, probe_environment
         args = args.strip().lower()
         if args == "probe" or args == "refresh":
             clear_snapshot()
             snap = probe_environment(cache_ttl=0)
-            return f"✓ 已重新探测环境\n\n{snap.to_prompt_block()}"
+            return f"✓ Re-probed environment\n\n{snap.to_prompt_block()}"
         snap = get_snapshot()
         if snap is None:
-            return "✗ 环境探测未完成"
+            return "✗ Environment probe not completed"
         return snap.to_prompt_block()
 
     router.register_command("/env", cmd_env)
 
-    # /status — 会话详情（session id / 模型 / workspace / 对话轮数）
+    # /status — session details (session id / model / workspace / turn count)
     async def cmd_status(message, session, args):
         from arh.runtime.session_reflector import get_reflector
         from arh.runtime.permission_mode import get_state as get_perm
@@ -767,12 +767,12 @@ def _register_gateway_commands(app, router, runtime) -> None:
         perm = get_perm(session.session_id)
 
         lines = [
-            "**📊 Session 状态**",
+            "**📊 Session Status**",
             "",
             f"  Session ID     : `{session.session_id}`",
             f"  Channel        : `{session.channel}`",
             f"  User           : `{session.user_id or '-'}`",
-            f"  Conversation   : `{session.conversation_id or '（未创建）'}`",
+            f"  Conversation   : `{session.conversation_id or '(not created)'}`",
             f"  Workspace      : `{os.getcwd()}`",
             f"  Permission     : `{perm.mode.value}`",
             "",
@@ -782,7 +782,7 @@ def _register_gateway_commands(app, router, runtime) -> None:
             f"  Temperature    : `{cfg.llm.temperature}`",
             f"  Max tokens     : `{cfg.llm.max_tokens}`",
             "",
-            "**📈 本会话累计**",
+            "**📈 Current Session Totals**",
             f"  Turns          : {stats.get('turns', 0)}",
             f"  Tool calls     : {stats.get('tool_calls', 0)}",
             f"  Tokens         : {stats.get('tokens', 0):,}",
@@ -791,13 +791,13 @@ def _register_gateway_commands(app, router, runtime) -> None:
 
     router.register_command("/status", cmd_status)
 
-    # /copy — 复制最后一条 assistant 回复到系统剪贴板
+    # /copy — copy the last assistant reply to system clipboard
     async def cmd_copy(message, session, args):
         if not session.conversation_id:
-            return "✗ 当前没有活跃对话"
+            return "✗ No active conversation"
         from arh.data.conversation import conversation_manager
         history = conversation_manager.get_history(session.conversation_id, max_turns=200)
-        # 可选参数：/copy 2 表示复制倒数第 2 条
+        # Optional arg: /copy 2 means copy the 2nd-to-last reply
         idx_arg = args.strip()
         try:
             n = int(idx_arg) if idx_arg else 1
@@ -813,9 +813,9 @@ def _register_gateway_commands(app, router, runtime) -> None:
                     target = msg.get("content", "")
                     break
         if target is None:
-            return f"✗ 历史中找不到第 {n} 条 assistant 回复"
+            return f"✗ Cannot find the {n}th assistant reply in history"
 
-        # 尝试多种剪贴板工具
+        # Try several clipboard tools
         import subprocess, shutil
         copied = False
         err = ""
@@ -838,58 +838,58 @@ def _register_gateway_commands(app, router, runtime) -> None:
 
         preview = target[:100].replace("\n", " ")
         if copied:
-            return f"✓ 已复制第 {n} 条回复到剪贴板（{len(target)} 字）：\n{preview}…"
+            return f"✓ Copied reply #{n} to clipboard ({len(target)} chars):\n{preview}…"
         else:
-            # 退回到打印全文
+            # Fall back to printing the full text
             return (
-                f"⚠ 未找到剪贴板工具（xclip/pbcopy/wl-copy/xsel），请安装其一。\n\n"
-                f"--- 第 {n} 条回复全文 ---\n{target}"
+                f"⚠ No clipboard tool found (xclip/pbcopy/wl-copy/xsel), please install one.\n\n"
+                f"--- Full text of reply #{n} ---\n{target}"
             )
 
     router.register_command("/copy", cmd_copy)
 
-    # ============ 把每个 skill 注册为 /<skill-name> 命令（参考 hermes） ============
-    # 用户可以直接 `/arxiv GRPO reinforcement learning` 触发 arxiv skill
-    gateway_ref = app.gateway  # 闭包捕获
+    # ============ Register each skill as a /<skill-name> command (ported from hermes) ============
+    # Users can directly type `/arxiv GRPO reinforcement learning` to trigger the arxiv skill
+    gateway_ref = app.gateway  # closure capture
 
     def _make_skill_handler(skill_name: str):
         async def handler(message, session, args):
-            """把 skill.prompt_template 作为上下文注入，args 作为 user 诉求"""
+            """Inject skill.prompt_template as context; args become the user request"""
             from arh.skills.loader import skill_loader
             skill = skill_loader.get(skill_name)
             if skill is None:
-                return f"✗ skill '{skill_name}' 未找到（可能已卸载）"
+                return f"✗ skill '{skill_name}' not found (may have been unloaded)"
 
             user_input = (args or "").strip()
             if not user_input:
-                # 空参数：显示 skill 描述 + 参数说明
+                # Empty args: show skill description + parameter info
                 params_info = ""
                 if skill.parameters:
-                    params_info = "\n\n**参数**：\n" + "\n".join(
+                    params_info = "\n\n**Parameters**:\n" + "\n".join(
                         f"- `{k}`: {v.get('description', '')}"
-                        f"{' (必需)' if v.get('required') else ''}"
+                        f"{' (required)' if v.get('required') else ''}"
                         for k, v in skill.parameters.items()
                     )
                 return (
                     f"## ⚡ Skill: {skill.name}\n\n"
                     f"{skill.description}\n"
                     f"{params_info}\n\n"
-                    f"**用法**：`/{skill_name.replace('_', '-')} <你的请求>`"
+                    f"**Usage**: `/{skill_name.replace('_', '-')} <your request>`"
                 )
 
-            # 构造 skill 上下文 + 用户诉求 一起发给 agent
+            # Build skill context + user request together and send to agent
             skill_prefix = (
-                f"[SYSTEM: 用户调用了 '{skill.name}' skill。请严格按下面指令工作。]\n\n"
+                f"[SYSTEM: The user invoked the '{skill.name}' skill. Follow the instructions below strictly.]\n\n"
                 f"## Skill: {skill.name}\n"
                 f"{skill.description}\n\n"
-                f"### Skill 详细指令：\n"
+                f"### Skill Detailed Instructions:\n"
                 f"{skill.prompt_template}\n\n"
                 f"---\n\n"
-                f"## 用户的具体请求：\n"
+                f"## User's Specific Request:\n"
                 f"{user_input}\n"
             )
 
-            # 用一份 UnifiedMessage 走默认流式 runtime
+            # Use a UnifiedMessage through the default streaming runtime
             from arh.gateway.base import UnifiedMessage
             new_msg = UnifiedMessage(
                 channel=getattr(message, "channel", "cli"),
@@ -900,7 +900,7 @@ def _register_gateway_commands(app, router, runtime) -> None:
             )
 
             if gateway_ref is None or gateway_ref._default_stream_dispatch is None:
-                return "✗ 流式 runtime 未就绪"
+                return "✗ Streaming runtime not ready"
 
             try:
                 from arh.runtime.request import AgentRequest
@@ -910,33 +910,33 @@ def _register_gateway_commands(app, router, runtime) -> None:
                 async for ev in gateway_ref._default_stream_dispatch(req):
                     if isinstance(ev, TextComplete) and ev.is_final:
                         pieces.append(ev.text)
-                return "\n\n".join(pieces) or "（skill 执行完成，无文本回复）"
+                return "\n\n".join(pieces) or "(skill execution complete; no text reply)"
             except Exception as e:
-                logger.error(f"skill {skill_name} 执行失败: {e}", exc_info=True)
-                return f"✗ skill '{skill_name}' 执行异常: {e}"
+                logger.error(f"skill {skill_name} execution failed: {e}", exc_info=True)
+                return f"✗ skill '{skill_name}' execution error: {e}"
 
         return handler
 
     def _register_skill_commands():
-        """把每个 skill 注册为 /<skill-name> 命令"""
+        """Register each skill as a /<skill-name> command"""
         from arh.skills.loader import skill_loader
         for skill_name in skill_loader.list_skills():
             cmd = "/" + skill_name.replace("_", "-")
             if cmd in router._command_handlers:
-                continue  # 已有内置同名命令，跳过
+                continue  # already has a built-in command with the same name; skip
             router.register_command(cmd, _make_skill_handler(skill_name))
 
     _register_skill_commands()
-    # 供 SkillExtractor 热加载时重新注册
+    # Allow SkillExtractor to re-register on hot-reload
     app._register_skill_commands_fn = _register_skill_commands
 
-    # ============ 补全 Hermes 风格的高频命令 ============
+    # ============ Hermes-style high-frequency commands ============
     _register_hermes_style_commands(app, router, runtime)
 
 def _register_hermes_style_commands(app, router, runtime) -> None:
-    """补 14 个 Hermes 常用命令 + 6 个 alias
+    """Register 14 popular Hermes commands + 6 aliases
 
-    分类（参考 hermes /help 输出顺序）：
+    Categories (matching hermes /help output order):
     - Session: /clear /history /save /title /branch(/fork) /background(/bg) /agents(alias /tasks)
     - Info:    /profile /platforms(/gateway) /debug
     - Config:  /config /model(/provider) /verbose /yolo(alias /mode yolo)
@@ -948,23 +948,23 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
     import logging
     from datetime import datetime
 
-    # ============ Session 类 ============
+    # ============ Session commands ============
 
-    # /clear — 清屏 + 新会话（=  ANSI 清屏 + 调用 /new）
+    # /clear — clear screen + new session (= ANSI clear screen + invoke /new)
     async def cmd_clear(message, session, args):
-        # 直接打印 ANSI 清屏（兼容大多数终端）
+        # Print ANSI clear screen directly (works on most terminals)
         import sys
         sys.stdout.write("\033[2J\033[H")
         sys.stdout.flush()
-        # 然后调 /new
+        # Then call /new
         new_h = router._command_handlers.get("/new")
         if new_h:
             return await new_h(message, session, args)
-        return "✓ 屏幕已清空"
+        return "✓ Screen cleared"
 
     router.register_command("/clear", cmd_clear)
 
-    # /history — 显示当前会话对话历史（最近 N 条）
+    # /history — show current conversation history (last N entries)
     async def cmd_history(message, session, args):
         from arh.data.conversation import conversation_manager
         try:
@@ -972,11 +972,11 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         except ValueError:
             n = 20
         if not session.conversation_id:
-            return "（当前没有活跃对话）"
+            return "(No active conversation)"
         history = conversation_manager.get_history(session.conversation_id, max_turns=n)
         if not history:
-            return "（对话历史为空）"
-        lines = [f"**对话历史**（最近 {len(history)} 条）", ""]
+            return "(Conversation history is empty)"
+        lines = [f"**Conversation History** (last {len(history)} entries)", ""]
         for i, m in enumerate(history, 1):
             role = m.get("role", "?")
             content = str(m.get("content") or "")[:200]
@@ -986,15 +986,15 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
     router.register_command("/history", cmd_history)
 
-    # /save — 把当前会话存为 markdown
+    # /save — save current conversation as markdown
     async def cmd_save(message, session, args):
         from arh.data.conversation import conversation_manager
         from arh.core.paths import get_data_dir
         if not session.conversation_id:
-            return "（当前没有活跃对话）"
+            return "(No active conversation)"
         history = conversation_manager.get_history(session.conversation_id, max_turns=500)
         if not history:
-            return "（对话为空，无可保存）"
+            return "(Conversation empty; nothing to save)"
 
         output = args.strip()
         if not output:
@@ -1003,7 +1003,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
             save_dir.mkdir(parents=True, exist_ok=True)
             output = str(save_dir / f"conversation_{ts}.md")
 
-        # 渲染为 markdown
+        # Render as markdown
         lines = [
             f"# Conversation {session.conversation_id}",
             f"",
@@ -1024,43 +1024,43 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         try:
             from pathlib import Path
             Path(output).write_text("\n".join(lines), encoding="utf-8")
-            return f"✓ 已保存对话到：`{output}`（{len(history)} 条消息）"
+            return f"✓ Conversation saved to: `{output}` ({len(history)} messages)"
         except Exception as e:
-            return f"✗ 保存失败：{e}"
+            return f"✗ Save failed: {e}"
 
     router.register_command("/save", cmd_save)
 
-    # /title — 重命名当前 conversation
+    # /title — rename the current conversation
     async def cmd_title(message, session, args):
         args = args.strip()
         if not args:
-            return "用法：`/title <新标题>`"
+            return "Usage: `/title <new title>`"
         from arh.data.conversation import conversation_manager
         if not session.conversation_id:
-            return "（当前没有活跃对话；先发个消息创建一个）"
+            return "(No active conversation; send a message first to create one)"
         conv = conversation_manager._get_conversation(session.conversation_id)
         if not conv:
-            return "✗ 找不到当前 conversation"
+            return "✗ Current conversation not found"
         old = conv.title
         conv.title = args[:200]
         conversation_manager._save_conversation(conv)
         conversation_manager._conv_cache[session.conversation_id] = conv
-        return f"✓ 已重命名：`{old or '(未命名)'}` → `{conv.title}`"
+        return f"✓ Renamed: `{old or '(unnamed)'}` → `{conv.title}`"
 
     router.register_command("/title", cmd_title)
 
-    # /branch — 分支会话（基于当前历史 fork 一个新 conversation 继续）
+    # /branch — branch session (fork a new conversation based on current history)
     async def cmd_branch(message, session, args):
         from arh.data.conversation import conversation_manager
         if not session.conversation_id:
-            return "（当前没有活跃对话）"
+            return "(No active conversation)"
         old_history = conversation_manager.get_history(session.conversation_id, max_turns=500)
         new_title = args.strip() or f"branch-{datetime.now().strftime('%H%M%S')}"
         new_conv_id = conversation_manager.new_conversation(
             session.user_id or "_default",
             title=new_title,
         )
-        # 复制历史
+        # Copy history
         new_conv = conversation_manager._get_conversation(new_conv_id)
         if new_conv:
             new_conv.history = list(old_history)
@@ -1069,19 +1069,19 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         old_id = session.conversation_id
         session.conversation_id = new_conv_id
         return (
-            f"✓ 已分支：从 `{old_id[:8]}...` fork 出 `{new_conv_id[:8]}...`（{len(old_history)} 条历史）\n"
-            f"  当前会话已切到新分支，旧分支保留。用 `/title` 重命名。"
+            f"✓ Branched: from `{old_id[:8]}...` forked to `{new_conv_id[:8]}...` ({len(old_history)} history entries)\n"
+            f"  Current session has switched to the new branch; the old one is preserved. Use `/title` to rename."
         )
 
     router.register_command("/branch", cmd_branch)
     router.register_command("/fork", cmd_branch)  # alias
 
-    # /background <prompt> — 后台执行（fire-and-forget，结果写到 sessions/）
+    # /background <prompt> — run in background (fire-and-forget, result written to sessions/)
     async def cmd_background(message, session, args):
         args = args.strip()
         if not args:
-            return "用法：`/background <prompt>` —— 后台执行任务，不阻塞当前会话"
-        # 用一个 asyncio task 异步跑 dispatch；结果写入 data/background_results/
+            return "Usage: `/background <prompt>` — run a task in background; doesn't block the current session"
+        # Use an asyncio task for async dispatch; result written to data/background_results/
         from arh.gateway.base import UnifiedMessage
         from arh.runtime.request import AgentRequest
         from arh.core.stream_events import TextComplete
@@ -1098,7 +1098,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
         gateway_disp = app.gateway._default_stream_dispatch if app.gateway else None
         if gateway_disp is None:
-            return "✗ 流式 runtime 未就绪"
+            return "✗ Streaming runtime not ready"
 
         bg_id = datetime.now().strftime("bg_%Y%m%d_%H%M%S")
         bg_dir = get_data_dir() / "background_results"
@@ -1112,9 +1112,9 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
                 async for ev in gateway_disp(req):
                     if isinstance(ev, TextComplete) and ev.is_final:
                         pieces.append(ev.text)
-                text = "\n\n".join(pieces) or "（无文本回复）"
+                text = "\n\n".join(pieces) or "(no text reply)"
             except Exception as e:
-                text = f"✗ 后台任务异常: {e}"
+                text = f"✗ Background task error: {e}"
             try:
                 output_file.write_text(
                     f"# Background Task: {bg_id}\n\n"
@@ -1128,9 +1128,9 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
         _asyncio.create_task(_run_bg())
         return (
-            f"✓ 已派发后台任务 `{bg_id}`\n"
-            f"  完成后结果将写入 `{output_file}`\n"
-            f"  用 `cat {output_file}` 查看，或 `/agents` 看活跃任务"
+            f"✓ Dispatched background task `{bg_id}`\n"
+            f"  Result will be written to `{output_file}`\n"
+            f"  Use `cat {output_file}` to view, or `/agents` to see active tasks"
         )
 
     router.register_command("/background", cmd_background)
@@ -1144,19 +1144,19 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
     if "/tasks" in router._command_handlers:
         router.register_command("/agents", router._command_handlers["/tasks"])
 
-    # /snap (backup alias 暂时只指向 /tasks 提示，因为真正的 snapshot 需要 CLI 子命令)
+    # /snap (backup alias — for now points to /tasks hint; real snapshot needs CLI subcommand)
     async def cmd_snap(message, session, args):
         return (
-            "💡 完整 snapshot 请用 CLI：`arh backup`（在 ARH 进程外运行）\n"
-            "  当前会话快照：`/checkpoints` 看任务级 checkpoint"
+            "💡 For a full snapshot, use the CLI: `arh backup` (run outside ARH process)\n"
+            "  Current session snapshot: `/checkpoints` for task-level checkpoints"
         )
 
     router.register_command("/snap", cmd_snap)
     router.register_command("/snapshot", cmd_snap)
 
-    # ============ Info 类 ============
+    # ============ Info commands ============
 
-    # /profile — 显示 ARH_HOME / 当前 profile
+    # /profile — show ARH_HOME / current profile
     async def cmd_profile(message, session, args):
         from arh.core.paths import get_arh_home, is_legacy_mode, display_home
         from arh.core.config import get_config
@@ -1173,11 +1173,11 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
     router.register_command("/profile", cmd_profile)
 
-    # /platforms — 显示 gateway 通道状态
+    # /platforms — show gateway channel status
     async def cmd_platforms(message, session, args):
         if app.gateway is None:
-            return "✗ Gateway 未启动"
-        lines = ["**📡 通道状态**", ""]
+            return "✗ Gateway not started"
+        lines = ["**📡 Channel Status**", ""]
         for ch, adapter in app.gateway.adapters.items():
             status = getattr(adapter, "_status", "?")
             cap = adapter.capabilities
@@ -1192,7 +1192,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
     router.register_command("/platforms", cmd_platforms)
     router.register_command("/gateway", cmd_platforms)  # alias
 
-    # /debug — 生成调试报告
+    # /debug — generate debug report
     async def cmd_debug(message, session, args):
         import sys, platform
         from arh.core.paths import (
@@ -1220,27 +1220,27 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
             f"Conv ID:     {session.conversation_id or '(none)'}\n"
             f"Channel:     {session.channel}\n"
             f"```\n\n"
-            f"**最近 30 条日志**：\n```\n{log_tail or '(无)'}\n```\n\n"
-            f"完整日志: `{get_arh_log_path()}`"
+            f"**Recent 30 log lines**:\n```\n{log_tail or '(none)'}\n```\n\n"
+            f"Full log: `{get_arh_log_path()}`"
         )
 
     router.register_command("/debug", cmd_debug)
 
-    # ============ Configuration 类 ============
+    # ============ Configuration commands ============
 
-    # /config — 等价于 /llm show 但更直观
+    # /config — equivalent to /llm show but more intuitive
     async def cmd_config(message, session, args):
         from arh.core.config import get_config
         from arh.core.paths import get_config_path
         args = args.strip()
         if args == "edit":
             return (
-                "💡 在 ARH 进程外运行：`arh config edit` 即可用 $EDITOR 打开 config.yaml\n"
-                f"  路径：`{get_config_path()}`"
+                "💡 Run outside ARH process: `arh config edit` to open config.yaml with $EDITOR\n"
+                f"  Path: `{get_config_path()}`"
             )
         cfg = get_config()
         lines = [
-            "**📋 当前配置**",
+            "**📋 Current Configuration**",
             "",
             f"  app_name      : {cfg.app_name}",
             f"  debug         : {cfg.debug}",
@@ -1259,26 +1259,26 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
             f"  host:port     : {cfg.gateway.host}:{cfg.gateway.port}",
             f"  channels      : {', '.join(cfg.gateway.enabled_channels)}",
             "",
-            f"路径：`{get_config_path()}`",
+            f"Path: `{get_config_path()}`",
             "",
-            "提示：`arh config edit` 编辑；`/llm set key=value` 临时覆盖；`/model <name>` 切模型",
+            "Tip: `arh config edit` to edit; `/llm set key=value` for temporary override; `/model <name>` to switch models",
         ]
         return "\n".join(lines)
 
     router.register_command("/config", cmd_config)
 
-    # /model <name> — 切换模型（hermes 风格，基于 switch_model 管道）
-    # 支持：
-    #   /model                          — 显示当前模型 + 用法
-    #   /model list [provider]          — 列出可用 provider/模型
-    #   /model search <keyword>         — 模糊搜索模型
-    #   /model <id>                     — 切换到指定模型
-    #   /model <alias>                  — 别名切换（如 sonnet/gpt4o/deepseek-r1）
-    #   /model <id> --global            — 切换并持久化到 config.yaml
-    #   /model <id> --provider <p>      — 同时切 provider
-    #   /model <id> --base-url <url>    — 指定 base_url
-    #   /model <id> --api-key <key>     — 指定 api_key
-    #   /model refresh                  — 强制刷新目录缓存
+    # /model <name> — Switch model (hermes style, based on switch_model pipeline)
+    # support：
+    #   /model                          — displaywhen前模型 + Usage
+    #   /model list [provider]          — column出可用 provider/模型
+    #   /model search <keyword>         — Fuzzy search models
+    #   /model <id>                     — Switch to specified model
+    #   /model <alias>                  — Alias switch (e.g., sonnet, gpt4o, deepseek-r1)
+    #   /model <id> --global            — Switch and persist to config.yaml
+    #   /model <id> --provider <p>      — Switch provider simultaneously
+    #   /model <id> --base-url <url>    — Specify base_url
+    #   /model <id> --api-key <key>     — Specify api_key
+    #   /model refresh                  — Force refreshdirectorycache
     async def cmd_model(message, session, args):
         from arh.llm.model_switch import (
             switch_model, parse_model_flags,
@@ -1288,7 +1288,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
         raw = (args or "").strip()
 
-        # 空参数 → 显示当前 + 用法
+        # Noneparameter → displaywhen前 + Usage
         if not raw:
             try:
                 cfg = get_config()
@@ -1296,40 +1296,40 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
             except Exception:
                 current = "unknown"
 
-            # 显示 active provider（如果通过 swap_provider 切换过）
+            # Display active provider (if using swap_provider switched)
             if runtime and runtime.active_provider_id:
                 current = f"{runtime.active_provider_id}/{runtime.active_model_id or cfg.llm.model}"
 
             return (
-                f"**当前模型**：`{current}`\n\n"
-                "**用法**：\n"
-                "  `/model <alias>`               — 别名切换（如 sonnet, gpt4o）\n"
-                "  `/model <id>`                  — 切换到指定模型\n"
+                f"**Current Model**：`{current}`\n\n"
+                "**Usage**：\n"
+                "  `/model <alias>`               — Alias switch (e.g., sonnet, gpt4o)\n"
+                "  `/model <id>`                  — Switch to specified model\n"
                 "  `/model <id> --global`         — 切换并写回 config.yaml\n"
                 "  `/model <id> --provider <prov>` — 指定 provider\n"
-                "  `/model <id> --base-url <url>`  — 指定 base_url\n"
-                "  `/model <id> --api-key <key>`   — 指定 api_key\n"
-                "  `/model list [provider]`        — 列出可用 provider/模型\n"
-                "  `/model search <keyword>`       — 模糊搜索模型\n"
-                "  `/model refresh`                — 强制刷新目录缓存\n\n"
-                "**别名示例**：\n"
+                "  `/model <id> --base-url <url>`  — Specify base_url\n"
+                "  `/model <id> --api-key <key>`   — Specify api_key\n"
+                "  `/model list [provider]`        — column出可用 provider/模型\n"
+                "  `/model search <keyword>`       — Fuzzy search models\n"
+                "  `/model refresh`                — Force refreshdirectorycache\n\n"
+                "**Alias Examples**：\n"
                 "  `/model sonnet`       → anthropic/claude-sonnet-4\n"
                 "  `/model gpt4o`       → openai/gpt-4o\n"
                 "  `/model deepseek-r1` → deepseek/deepseek-reasoner\n"
                 "  `/model o3`          → openai/o3\n\n"
-                "**完整 ID 示例**：\n"
-                "  `/model openrouter/deepseek-r1` — 聚合器/模型格式\n"
+                "**Full ID Examples**：\n"
+                "  `/model openrouter/deepseek-r1` — 聚合器/模型format\n"
                 "  `/model qwen-max --provider qwen`"
             )
 
-        # --- 解析 flags ---
+        # --- parse flags ---
         model_input, explicit_provider, explicit_base_url, explicit_api_key, is_global = \
             parse_model_flags(raw)
         subcmd = model_input.split()[0] if model_input else ""
 
-        # --- 子命令 ---
+        # --- 子command ---
         if subcmd == "refresh":
-            # 刷新 models.dev + OpenRouter 缓存
+            # 刷新 models.dev + OpenRouter cache
             count = 0
             try:
                 from arh.llm.models_catalog import get_models_dev
@@ -1344,7 +1344,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
                     count = len(or_models)
             except Exception:
                 pass
-            return f"已刷新模型目录（{count} 个模型）"
+            return f"ed刷新模型directory（{count} 个模型）"
 
         if subcmd in ("list", "ls"):
             prov = model_input.split()[1] if len(model_input.split()) >= 2 else ""
@@ -1353,17 +1353,17 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         if subcmd == "search":
             key = " ".join(model_input.split()[1:]) if len(model_input.split()) >= 2 else ""
             if not key:
-                return "用法：`/model search <keyword>` 例：`/model search kimi`"
+                return "Usage：`/model search <keyword>` 例：`/model search kimi`"
             return search_models_cmd(key)
 
         if subcmd == "show":
             from arh.llm.provider_registry import provider_registry
-            lines = ["**已注册 providers**："]
+            lines = ["**ed注册 providers**："]
             for p in provider_registry.list_all():
                 lines.append(f"  {p.to_summary()}")
             return "\n".join(lines)
 
-        # --- 切换模型（调用 switch_model 管道）---
+        # --- Switch model（call switch_model 管道）---
         result = await switch_model(
             target=model_input,
             provider=explicit_provider,
@@ -1374,12 +1374,12 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         )
 
         if not result.success:
-            return f"切换失败：{result.error}"
+            return f"切换failed：{result.error}"
 
-        # 构建用户友好的输出
-        lines = [f"已切换模型：`{result.provider_id}/{result.model_id}`"]
+        # 构建用户友好'soutput
+        lines = [f"edSwitch model：`{result.provider_id}/{result.model_id}`"]
 
-        # 从目录补充信息
+        # fromdirectory补充info
         model_info = None
         try:
             from arh.llm.models_catalog import find_model, get_model_info
@@ -1410,19 +1410,19 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
                 lines.append(f"  Capabilities: {caps}")
             if hasattr(model_info, 'supports_tools') and not model_info.supports_tools:
                 lines.append(
-                    "  WARNING: 此模型不支持 tool-calling，Agent 功能可能不可用"
+                    "  WARNING: 此模型notsupport tool-calling，Agent 功能可能not可用"
                 )
 
         if result.resolved_via_alias:
-            lines.append(f"  别名解析: {result.resolved_via_alias} -> {result.provider_id}/{result.model_id}")
+            lines.append(f"  别名parse: {result.resolved_via_alias} -> {result.provider_id}/{result.model_id}")
         if result.provider_changed:
-            lines.append(f"  Provider 已切换")
+            lines.append(f"  Provider ed切换")
         if result.transport == "anthropic_messages":
             lines.append(f"  Transport: anthropic_messages")
 
-        persist_msg = "(session only -- 加 --global 持久化)"
+        persist_msg = "(session only -- 加 --global Persist)"
         if is_global:
-            persist_msg = "已写入 config.yaml (--global)"
+            persist_msg = "edwrite config.yaml (--global)"
         lines.append(f"  {persist_msg}")
 
         return "\n".join(lines)
@@ -1430,8 +1430,8 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
     router.register_command("/model", cmd_model)
     router.register_command("/provider", cmd_model)  # alias
 
-    # /verbose — 切换工具进度详细度
-    # 实现：通过 ARH_VERBOSE_TOOLS 环境变量影响 renderer
+    # /verbose — 切换tool进度详细度
+    # 实现：通ed ARH_VERBOSE_TOOLS 环境变量影响 renderer
     async def cmd_verbose(message, session, args):
         import os as _os
         current = _os.environ.get("ARH_VERBOSE_TOOLS", "normal")
@@ -1443,9 +1443,9 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         else:
             new = args.strip().lower()
             if new not in cycle:
-                return f"✗ 未知 verbose 级别：{new}（可选: {', '.join(cycle)}）"
+                return f"✗ 未知 verbose level：{new}（optional: {', '.join(cycle)}）"
         _os.environ["ARH_VERBOSE_TOOLS"] = new
-        return f"✓ 工具进度详细度: `{current}` → `{new}`（重启后失效，持久化用 config 设置）"
+        return f"✓ tool进度详细度: `{current}` → `{new}`（重启后失效，Persist用 config set）"
 
     router.register_command("/verbose", cmd_verbose)
 
@@ -1454,16 +1454,16 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         mode_h = router._command_handlers.get("/mode")
         if mode_h:
             return await mode_h(message, session, "yolo")
-        return "✗ /mode 命令未注册"
+        return "✗ /mode command未注册"
 
     router.register_command("/yolo", cmd_yolo)
 
-    # ============ Tools & Skills 类 ============
+    # ============ Tools & Skills class ============
 
-    # /tools — 列出可用工具 / 启用 / 禁用
+    # /tools — column出可用tool / enable / disable
     async def cmd_tools(message, session, args):
         from arh.tools.registry import tool_registry
-        # 确保已 auto_discover
+        # 确保ed auto_discover
         if not tool_registry.list_tools():
             tool_registry.auto_discover()
         args = args.strip().split(maxsplit=1)
@@ -1471,7 +1471,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
         if sub == "list":
             names = sorted(tool_registry.list_tools())
-            lines = [f"**🛠 可用工具**（{len(names)} 个）", ""]
+            lines = [f"**🛠 可用tool**（{len(names)} 个）", ""]
             for n in names:
                 t = tool_registry.get_tool(n)
                 if t is None:
@@ -1480,23 +1480,23 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
                 desc = t.get_description()[:60] if hasattr(t, 'get_description') else ""
                 lines.append(f"  {is_ro} `{n:<22}` {desc}")
             lines.append("")
-            lines.append("说明: 🔍 = 只读  📝 = 写入（受权限模式约束）")
+            lines.append("说明: 🔍 = 只读  📝 = write（受权限mode约束）")
             return "\n".join(lines)
-        return "用法: `/tools list`（启用/禁用待实现）"
+        return "Usage: `/tools list`（enable/disable待实现）"
 
     router.register_command("/tools", cmd_tools)
     router.register_command("/toolsets", cmd_tools)  # alias
 
-    # /cron — 定时任务（已有 scheduler，加查看入口）
+    # /cron — 定时task（ed有 scheduler，加查看入口）
     async def cmd_cron(message, session, args):
         try:
             from arh.core.scheduler import scheduler
             jobs = scheduler.get_jobs() if hasattr(scheduler, 'get_jobs') else []
         except Exception as e:
-            return f"✗ 调度器不可用：{e}"
+            return f"✗ 调度器not可用：{e}"
         if not jobs:
-            return "（当前没有定时任务）"
-        lines = [f"**⏰ 定时任务**（{len(jobs)} 个）", ""]
+            return "（when前没有定时task）"
+        lines = [f"**⏰ 定时task**（{len(jobs)} 个）", ""]
         for j in jobs:
             next_run = getattr(j, 'next_run_time', '?')
             lines.append(f"  - `{j.id}` next: {next_run}")
@@ -1504,25 +1504,25 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
     router.register_command("/cron", cmd_cron)
 
-    # /reload — 重新加载 .env
+    # /reload — 重新load .env
     async def cmd_reload(message, session, args):
         from arh.core.paths import get_env_path
         from arh.core.config import _load_env_file
         env_path = get_env_path()
         if not env_path.exists():
-            return f"（{env_path} 不存在）"
+            return f"（{env_path} not存in）"
         _load_env_file(env_path)
-        return f"✓ 已重新加载 `{env_path}`（注意：不会重启已有 LLM provider）"
+        return f"✓ ed重新load `{env_path}`（注意：not会重启ed有 LLM provider）"
 
     router.register_command("/reload", cmd_reload)
 
-    # /plugins — 列出已加载插件
+    # /plugins — column出edload插件
     async def cmd_plugins(message, session, args):
         try:
             from arh.core.plugin import plugin_loader
             names = list(plugin_loader.plugins.keys())
         except Exception as e:
-            return f"✗ 插件系统不可用：{e}"
+            return f"✗ 插件systemnot可用：{e}"
         if not names:
             return "（无插件）"
         lines = [f"**🔌 插件**（{len(names)} 个）", ""]
@@ -1534,20 +1534,20 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
     router.register_command("/plugins", cmd_plugins)
 
-    # ============ Exit 类 ============
-    # /exit 是 CLI 内部处理（adapter）；router 加一个别名让 /help 显示
+    # ============ Exit class ============
+    # /exit is CLI 内部process（adapter）；router 加一个别名让 /help display
     async def cmd_exit(message, session, args):
         return (
-            "💡 退出请按 Ctrl+D 或输入 `/quit`（CLI 内部处理）。\n"
-            "  这个命令只在帮助列表里出现，本身不退出。"
+            "💡 退出请按 Ctrl+D orinput `/quit`（CLI 内部process）。\n"
+            "  这个command只in帮助columntable里出现，本身not退出。"
         )
 
     router.register_command("/exit", cmd_exit)
 
 
 def register_all_commands(app, router, runtime) -> None:
-    """注册所有 / 命令（统一入口，供 ARHApp 调用）"""
+    """注册所有 / command（统一入口，供 ARHApp call）"""
     if app.gateway is None or runtime is None:
         return
     _register_gateway_commands(app, router, runtime)
-    # _register_gateway_commands 内部会在末尾调 _register_hermes_style_commands
+    # _register_gateway_commands 内部会in末尾调 _register_hermes_style_commands

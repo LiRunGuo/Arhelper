@@ -1,8 +1,8 @@
 """
-论文分析工具
+论文分析tool
 
-调用 PaperAnalyzer 解析论文核心内容。
-支持 Arxiv URL、DOI、Semantic Scholar URL 自动获取摘要和元信息。
+call PaperAnalyzer parse论文核心内容。
+support Arxiv URL、DOI、Semantic Scholar URL 自动get摘要and元info。
 """
 
 from typing import Any, Dict
@@ -13,19 +13,19 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "解析论文的核心内容，包含研究方法、实验设计、实验结果、结论。"
-    "当用户提供论文链接或需要深入分析论文时使用。"
-    "支持 Arxiv 链接、DOI、Semantic Scholar URL 自动获取摘要和引用信息。"
+    "parse论文's核心内容，包含研究method、实验设计、实验结果、结论。"
+    "when用户提供论文链接or需要深入分析论文时使用。"
+    "support Arxiv 链接、DOI、Semantic Scholar URL 自动get摘要and引用info。"
 )
 
 
 class AnalyzeTool(BaseTool):
     concurrency_class = "parallel_safe"
 
-    """论文分析工具
+    """论文分析tool
 
-    解析论文的核心内容，包括研究方法、实验设计、结果和结论。
-    支持 Arxiv URL、DOI、Semantic Scholar URL 自动获取摘要和引用信息。
+    parse论文's核心内容，包括研究method、实验设计、结果and结论。
+    support Arxiv URL、DOI、Semantic Scholar URL 自动get摘要and引用info。
     """
 
     @property
@@ -42,15 +42,15 @@ class AnalyzeTool(BaseTool):
             "properties": {
                 "paper_url": {
                     "type": "string",
-                    "description": "论文 URL 或标识符（Arxiv 链接、DOI、S2 链接均可）",
+                    "description": "论文 URL or标识符（Arxiv 链接、DOI、S2 链接均可）",
                 },
                 "title": {
                     "type": "string",
-                    "description": "论文标题（可选，有助于更准确的分析）",
+                    "description": "论文title（optional，有助于更准确's分析）",
                 },
                 "abstract": {
                     "type": "string",
-                    "description": "论文摘要（可选，如有则分析更精确）",
+                    "description": "论文摘要（optional，如有则分析更精确）",
                 },
             },
             "required": ["paper_url"],
@@ -67,7 +67,7 @@ class AnalyzeTool(BaseTool):
         title = self._optional_str(kwargs, "title")
         abstract = self._optional_str(kwargs, "abstract")
 
-        # 1. 尝试从 Arxiv URL 获取论文信息
+        # 1. 尝试from Arxiv URL get论文info
         arxiv_info = await self._fetch_arxiv_info(paper_url)
         if arxiv_info:
             if not title:
@@ -75,7 +75,7 @@ class AnalyzeTool(BaseTool):
             if not abstract:
                 abstract = arxiv_info.get("abstract", "")
 
-        # 2. 尝试从 Semantic Scholar 获取富化信息
+        # 2. 尝试from Semantic Scholar get富化info
         s2_info = await self._fetch_s2_info(paper_url)
         if s2_info:
             if not title:
@@ -83,7 +83,7 @@ class AnalyzeTool(BaseTool):
             if not abstract:
                 abstract = s2_info.get("abstract", "")
 
-        # 3. 尝试从 DOI 获取信息
+        # 3. 尝试from DOI getinfo
         doi_info = await self._fetch_doi_info(paper_url)
         if doi_info:
             if not title:
@@ -95,7 +95,7 @@ class AnalyzeTool(BaseTool):
                 paper_url=paper_url, title=title, abstract=abstract
             )
 
-            # 附加元信息
+            # 附加元info
             data = {"paper_url": paper_url, "title": title}
             if arxiv_info:
                 data["authors"] = arxiv_info.get("authors", [])
@@ -112,11 +112,11 @@ class AnalyzeTool(BaseTool):
 
             return ToolResult.ok(output=result, data=data)
         except Exception as e:
-            logger.error(f"论文分析工具执行失败: {e}", exc_info=True)
+            logger.error(f"论文分析toolexecutefailed: {e}", exc_info=True)
             return ToolResult.internal_error(str(e))
 
     async def _fetch_arxiv_info(self, url: str) -> Dict[str, Any]:
-        """从 Arxiv URL 提取论文 ID 并通过 API 获取信息"""
+        """from Arxiv URL 提取论文 ID 并通ed API getinfo"""
         arxiv_id = self._extract_arxiv_id(url)
         if not arxiv_id:
             return {}
@@ -135,14 +135,14 @@ class AnalyzeTool(BaseTool):
                     "pdf_url": paper.pdf_url or "",
                 }
         except ImportError:
-            logger.debug("arxiv 包未安装，无法获取论文详情")
+            logger.debug("arxiv 包未安装，无法get论文详情")
         except Exception as e:
-            logger.warning(f"获取 Arxiv 论文信息失败: {e}")
+            logger.warning(f"get Arxiv 论文infofailed: {e}")
 
         return {}
 
     async def _fetch_s2_info(self, url: str) -> Dict[str, Any]:
-        """从 Semantic Scholar 获取论文富化信息（引用数、TLDR、venue）"""
+        """from Semantic Scholar get论文富化info（引用数、TLDR、venue）"""
         try:
             from arh.research.s2_client import get_s2_client
             s2 = get_s2_client()
@@ -150,13 +150,13 @@ class AnalyzeTool(BaseTool):
             if paper:
                 return paper
         except ImportError:
-            logger.debug("semanticscholar 包未安装，S2 信息不可用")
+            logger.debug("semanticscholar 包未安装，S2 infonot可用")
         except Exception as e:
-            logger.debug(f"S2 获取论文信息失败: {e}")
+            logger.debug(f"S2 get论文infofailed: {e}")
         return {}
 
     async def _fetch_doi_info(self, url: str) -> Dict[str, Any]:
-        """从 DOI 或 URL 解析 DOI 并获取 Crossref 信息（Phase 2 实现）"""
+        """from DOI or URL parse DOI 并get Crossref info（Phase 2 实现）"""
         doi = self._extract_doi(url)
         if not doi:
             return {}
@@ -168,14 +168,14 @@ class AnalyzeTool(BaseTool):
             if work:
                 return {"doi": doi, "title": work.get("title", ""), "venue": work.get("venue", "")}
         except ImportError:
-            logger.debug("crossrefapi 包未安装，Crossref 信息不可用")
+            logger.debug("crossrefapi 包未安装，Crossref infonot可用")
         except Exception as e:
-            logger.debug(f"Crossref 获取论文信息失败: {e}")
+            logger.debug(f"Crossref get论文infofailed: {e}")
         return {}
 
     @staticmethod
     def _extract_arxiv_id(url: str) -> str:
-        """从 Arxiv URL 提取论文 ID"""
+        """from Arxiv URL 提取论文 ID"""
         import re
         match = re.search(r'arxiv\.org/(?:abs|pdf)/(\d+\.\d+(?:v\d+)?)', url)
         if match:
@@ -187,7 +187,7 @@ class AnalyzeTool(BaseTool):
 
     @staticmethod
     def _extract_doi(url: str) -> str:
-        """从 URL 或字符串中提取 DOI"""
+        """from URL orstring中提取 DOI"""
         import re
         # DOI URL: https://doi.org/10.xxxx/yyyy
         match = re.search(r'doi\.org/(10\.\d{4,}/\S+)', url)
