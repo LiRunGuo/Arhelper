@@ -22,6 +22,7 @@ from rich.console import Group
 from arh.ui.console import get_console
 from arh.ui.icons import ICON, STATUS_ICON
 from arh.ui.theme import COLORS
+from arh.ui.shimmer import ShimmerSpinner, render_progress_bar
 
 
 # 根据工具名选图标
@@ -56,6 +57,25 @@ class StreamRenderer:
         self._tool_start_times: Dict[str, float] = {}
         self._current_llm_start_time: Optional[float] = None
         self._in_turn: bool = False
+        self._spinner: Optional[ShimmerSpinner] = None
+        
+    def _start_thinking_spinner(self) -> None:
+        """Start thinking spinner (Claude Code style)"""
+        try:
+            if self._spinner is None:
+                self._spinner = ShimmerSpinner(self.console, style="arh.spinner")
+                asyncio.create_task(self._spinner.start("Thinking..."))
+        except Exception:
+            pass
+            
+    def _stop_thinking_spinner(self) -> None:
+        """Stop thinking spinner"""
+        try:
+            if self._spinner:
+                self._spinner.stop()
+                self._spinner = None
+        except Exception:
+            pass
 
     async def render(self, event) -> None:
         """渲染单个 StreamEvent"""
@@ -118,17 +138,21 @@ class StreamRenderer:
         # ===== LLM 调用 =====
         if isinstance(event, LLMCallStart):
             self._current_llm_start_time = time.time()
-            # 简化：不再独立一行Display "思考中..."，只在 End 时汇总
+            # Claude Code style: show thinking spinner
+            self._start_thinking_spinner()
             return
 
         if isinstance(event, LLMCallEnd):
+            # Stop thinking spinner (Claude Code style)
+            self._stop_thinking_spinner()
+
             # 汇总一行：✓ Turn N · 3.6s · 11k tokens → 调用 3 个工具 / 文本回复
             tag = "调用工具" if event.has_tool_calls else "文本回复"
             tag_style = "arh.tool_name" if event.has_tool_calls else "arh.success"
             if self.show_llm_turns:
                 c.print(
                     Text.from_markup(
-                        f"  [arh.spinner]{ICON.THINKING_DONE}[/] "
+                        f"  [arh.shimmer_primary]{ICON.THINKING_DONE}[/] "
                         f"[arh.dim]Turn {event.turn} · "
                         f"{event.duration_ms}ms · {event.tokens}t[/] "
                         f"[{tag_style}]→ {tag}[/]"
