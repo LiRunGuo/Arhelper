@@ -167,7 +167,7 @@ class StreamRenderer:
             self._tool_start_times[event.tool_call_id] = time.time()
             tool_icon = _TOOL_ICON_MAP.get(event.tool_name, ICON.TOOL)
 
-            # exec / process：hermes 风格 "┊ 💻 $ <完整命令>"
+            # exec / process：Claude Code style "● Bash(command)"
             if event.tool_name in ("exec", "process"):
                 cmd = (event.args or {}).get("command", "")
                 action = (event.args or {}).get("action", "")
@@ -177,28 +177,30 @@ class StreamRenderer:
                     display = display[:300] + "…"
                 c.print(
                     Text.from_markup(
-                        f"  [arh.dim]┊[/] [arh.info]💻 $[/] "
-                        f"[arh.muted]{self._escape(display)}[/]"
+                        f"  [arh.accent]●[/] [arh.tool_name]Bash[/]"
+                        f"[arh.muted]({self._escape(display)})[/]"
                     )
                 )
                 return
 
-            # write_file / edit_file / read_file：突出文件路径
+            # write_file / edit_file / read_file：Claude Code style "● Edit(path)"
             if event.tool_name in ("write_file", "edit_file", "read_file"):
                 path = (event.args or {}).get("path", "")
+                # Short name mapping (Claude Code style)
+                short_name = {"write_file": "Write", "edit_file": "Edit", "read_file": "Read"}.get(event.tool_name, event.tool_name)
                 c.print(
                     Text.from_markup(
-                        f"  [arh.dim]┊[/] {tool_icon} [arh.tool_name]{event.tool_name}[/] "
-                        f"[arh.muted]{self._escape(path)}[/]"
+                        f"  [arh.accent]●[/] [arh.tool_name]{short_name}[/]"
+                        f"[arh.muted]({self._escape(path)})[/]"
                     )
                 )
                 return
 
-            # 其他工具保持简短一行
+            # 其他工具：Claude Code style "● tool_name(args)"
             args_str = self._format_args(event.args)
             c.print(
                 Text.from_markup(
-                    f"    {tool_icon} [arh.tool_name]{event.tool_name}[/]"
+                    f"  [arh.accent]●[/] [arh.tool_name]{event.tool_name}[/]"
                     f"[arh.muted]({self._escape(args_str)})[/]"
                 )
             )
@@ -217,33 +219,50 @@ class StreamRenderer:
                 dur_str = f"{duration_ms / 60_000:.1f}m"
             preview = event.output_preview[:100].replace("\n", " ")
 
-            # exec 风格：把耗时放在命令同一行右侧（hermes 风格 "  5.2s"）
+            # Claude Code style: "  ⎿ <result preview>"
             if event.tool_name in ("exec", "process"):
                 c.print(
                     Text.from_markup(
-                        f"    [arh.tool_ok]{ICON.TOOL_OK}[/] "
-                        f"[arh.dim]{dur_str}[/] "
+                        f"  [arh.dim]⎿[/] "
                         f"[arh.muted]{self._escape(preview)}[/]"
                     )
                 )
                 return
 
-            c.print(
-                Text.from_markup(
-                    f"      [arh.tool_ok]{ICON.TOOL_OK}[/] "
-                    f"[arh.dim]done · {dur_str}[/] "
-                    f"[arh.muted]{self._escape(preview)}[/]"
-                )
-            )
-
-            # Render diff for file editing tools (Claude Code style)
+            # File tools: show additions/removals count like "38 additions and 16 removals"
             if event.tool_name in ("write_file", "edit_file"):
                 old_content = getattr(event, 'old_content', None)
                 new_content = getattr(event, 'new_content', None)
                 filename = getattr(event, 'filename', '') or ''
                 
                 if old_content is not None and new_content is not None:
+                    old_lines = (old_content or "").splitlines()
+                    new_lines = (new_content or "").splitlines()
+                    added = len(new_lines) - len(old_lines)
+                    if added >= 0:
+                        summary = f"{added} additions"
+                    else:
+                        summary = f"{abs(added)} removals"
+                    c.print(
+                        Text.from_markup(
+                            f"  [arh.dim]⎿[/] [arh.muted]{self._escape(filename)} with {summary}[/]"
+                        )
+                    )
                     self._render_diff_panel(old_content, new_content, filename)
+                else:
+                    c.print(
+                        Text.from_markup(
+                            f"  [arh.dim]⎿[/] [arh.muted]{self._escape(preview)}[/]"
+                        )
+                    )
+                return
+
+            c.print(
+                Text.from_markup(
+                    f"  [arh.dim]⎿[/] "
+                    f"[arh.muted]{self._escape(preview)}[/]"
+                )
+            )
             return
 
         if isinstance(event, ToolCallError):
@@ -256,23 +275,11 @@ class StreamRenderer:
                 dur_str = f"{duration_ms / 1000:.1f}s"
             else:
                 dur_str = f"{duration_ms / 60_000:.1f}m"
-            cat_icon = getattr(STATUS_ICON, (event.error_category or "").upper(), ICON.TOOL_FAIL)
 
-            if event.tool_name in ("exec", "process"):
-                c.print(
-                    Text.from_markup(
-                        f"    [arh.tool_fail]{ICON.TOOL_FAIL}[/] "
-                        f"[arh.error]{dur_str} \\[error][/] "
-                        f"[arh.muted]{self._escape(event.error[:120])}[/]"
-                    )
-                )
-                return
-
+            # Claude Code style: "  ⎿ <error preview>"
             c.print(
                 Text.from_markup(
-                    f"      [arh.tool_fail]{ICON.TOOL_FAIL} {cat_icon}[/] "
-                    f"[arh.error]\\[{event.error_category or '?'}][/] "
-                    f"[arh.muted]{self._escape(event.error[:120])}[/]"
+                    f"  [arh.dim]⎿[/] [arh.error]{self._escape(event.error[:120])}[/]"
                 )
             )
             return
