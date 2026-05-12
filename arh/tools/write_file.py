@@ -18,11 +18,11 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "createfileor完全覆盖ed有file。\n"
-    "- filenot存in → create（含父directory）\n"
-    "- fileed存in → 完全覆盖\n"
-    "- if只想修改filelocal内容，请用 edit_file tool（精确替换）\n"
-    "- 受 fs_policy 限制：默认禁止访问 .env / *.key / secrets/* 等敏感file"
+    "Create file or fully overwrite existing file.\n"
+    "- File not exists → create (including parent directory)\n"
+    "- File already exists → fully overwrite\n"
+    "- If you only want to modify file content, please use edit_file tool (precise replacement)\n"
+    "- Restricted by fs_policy: default prohibits access to .env / *.key / secrets/* and other sensitive files"
 )
 
 

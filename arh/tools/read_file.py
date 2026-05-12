@@ -18,11 +18,11 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "read本地file内容（带row号display，class似 cat -n）。\n"
-    "- 默认read前 2000 row\n"
-    "- 大file请用 offset（起始row号，from 1 start）+ limit 分块read\n"
-    "- 超ed 2000 字符'srow会被截断\n"
-    "- support任何文本file；二进制file会以替代字符display"
+    "Read local file content (with line numbers, like cat -n).\n"
+    "- Default read first 2000 lines\n"
+    "- For large files, use offset (start line, from 1) + limit to read in chunks\n"
+    "- Lines exceeding 2000 characters will be truncated\n"
+    "- Supports any text file; binary files will display with replacement characters"
 )
 
 DEFAULT_LIMIT = 2000

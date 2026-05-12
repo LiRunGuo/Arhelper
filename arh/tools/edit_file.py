@@ -17,11 +17,11 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "ined有file中做精确string替换。\n"
-    "- old_string requiredwithfile中某段完全匹配（含None白、缩进）\n"
-    "- 默认 old_string infile中requiredunique；notunique时设 replace_all=true global替换\n"
-    "- old_string == new_string 会报错（无意义替换）\n"
-    "- 适合改 1-3 row；批量重写请用 write_file"
+    "Make precise string replacement in existing file。\n"
+    "- old_string must match exactly a segment in the file (including whitespace, indentation)\n"
+    "- By default old_string must be unique in file; set replace_all=true for global replacement\n"
+    "- old_string == new_string will raise error (meaningless replacement)\n"
+    "- Suitable for 1-3 lines; for batch rewrite use write_file"
 )
 
 

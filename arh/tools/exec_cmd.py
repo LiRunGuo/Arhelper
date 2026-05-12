@@ -22,11 +22,11 @@ from arh.tools.base import BaseTool, ToolResult
 logger = get_logger(__name__)
 
 _DESC = (
-    "execute shell command（/bin/sh -c）。support前台/后台mode。\n"
-    "- 默认前台：in yield_ms 毫秒内complete即return完整 stdout+stderr with exit_code\n"
-    "- timeout未complete：自动背景化，return session_id 供 process tool后续查询/控制\n"
-    "- background=true：立即背景化\n"
-    "\n适用场景：跑测试 / 构建 / 训练脚本 / fileprocess / git 操作等任何commandrowtask。"
+    "Execute shell command (/bin/sh -c). Supports foreground/background mode.\n"
+    "- Default foreground: returns full stdout+stderr with exit_code if completed within yield_ms ms\n"
+    "- Timeout not completed: auto background, returns session_id for process tool to query/control\n"
+    "- background=true: immediate background\n"
+    "\nUse cases: run tests / build / training scripts / file processing / git operations, etc."
 )
 
 
