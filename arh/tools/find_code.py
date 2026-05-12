@@ -12,9 +12,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "find论文's开源代码实现and基准测试结果。"
-    "input论文 ID ortitle，return相关's GitHub 仓库、星标数、框架以及基准测试排名。"
-    "when用户想知道「这篇论文有开源代码吗」「某个task's SOTA is什么」时使用此tool。"
+    "Find paper's open-source code implementation and benchmark results."
+    "Input paper ID or title, return related GitHub repositories, star counts, frameworks, and benchmark rankings."
+    "Use this tool when user wants to know 'Does this paper have open-source code?' or 'What is the SOTA for a certain task?'"
 )
 
 
@@ -35,16 +35,16 @@ class FindCodeTool(BaseTool):
             "properties": {
                 "paper_id": {
                     "type": "string",
-                    "description": "论文标识符，support Arxiv ID (如 2106.14840v1)、DOI or论文title",
+                    "description": "Paper identifier, supports Arxiv ID (e.g. 2106.14840v1), DOI or paper title",
                 },
                 "type": {
                     "type": "string",
-                    "description": "查询class型: code(仅代码), benchmark(仅基准测试), both(两者，默认)",
+                    "description": "Query type: code (code only), benchmark (benchmarks only), both (both, default)",
                     "enum": ["code", "benchmark", "both"],
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "return结果count，默认5",
+                    "description": "Number of results to return, default 5",
                 },
             },
             "required": ["paper_id"],

@@ -14,9 +14,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "将论文导出为引用format（BibTeX/RIS/APA/MLA）。"
-    "input论文's DOI or Arxiv ID，return标准引用format文本。"
-    "when用户需要「导出引用」「generate参考文献」「复制 BibTeX」时使用此tool。"
+    "Export paper as citation format (BibTeX/RIS/APA/MLA)."
+    "Input paper's DOI or Arxiv ID, return standard citation format text."
+    "Use this tool when user needs to 'export citation', 'generate reference', or 'copy BibTeX'."
 )
 
 # Crossref Content Negotiation MIME types
@@ -45,11 +45,11 @@ class ExportCitationTool(BaseTool):
             "properties": {
                 "paper_id": {
                     "type": "string",
-                    "description": "论文标识符，DOI（如 10.xxxx/yyyy）or Arxiv ID",
+                    "description": "Paper identifier, DOI (e.g. 10.xxxx/yyyy) or Arxiv ID",
                 },
                 "format": {
                     "type": "string",
-                    "description": "导出format: bibtex(默认), ris, apa, mla",
+                    "description": "Export format: bibtex (default), ris, apa, mla",
                     "enum": ["bibtex", "ris", "apa", "mla"],
                 },
             },

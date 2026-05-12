@@ -21,20 +21,20 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "主动进入 Plan mode，table示when前task需要先and用户align方案再execute。\n"
-    "**何时使用**：\n"
-    "- task将涉及 5+ file修改 / 架构级改动 / 需要用户先confirm方向时\n"
-    "- 用户requestnot够明确，需要先给出方案让用户confirm\n"
-    "- not确定方案isnot符合用户期望时\n"
-    "**not要用于**：\n"
-    "- 简单问答 / 单file小修改 / 查询classtask（直接做就row，not用进 Plan）\n"
-    "**parameter**：\n"
-    "- reason: 简短解释为什么进入 Plan（告诉用户你为什么想先讨论）\n"
-    "**进入 Plan 后's规则**：\n"
-    "1. 只能call只读tool（read_file / grep / glob / search_paper / web_search 等）\n"
-    "2. 用 task_manage(create) column出具体步骤\n"
-    "3. 整理好完整方案后调 exit_plan_mode(summary=...) 向用户申请出 plan\n"
-    "4. 用户批准后才能executewriteclasstool"
+    "Actively enter Plan mode, indicating current task needs to align with user before execution.\n"
+    "**When to use**:\n"
+    "- Task will involve 5+ file modifications / architecture-level changes / need user to confirm direction first\n"
+    "- User request is not clear enough, need to provide plan for user to confirm\n"
+    "- Not sure if the plan meets user's expectations\n"
+    "**Do NOT use for**:\n"
+    "- Simple Q&A / single file minor changes / query-type tasks (just do it directly, no need for Plan)\n"
+    "**Parameters**:\n"
+    "- reason: briefly explain why entering Plan (tell user why you want to discuss first)\n"
+    "**Rules after entering Plan**:\n"
+    "1. Can only call read-only tools (read_file / grep / glob / search_paper / web_search, etc.)\n"
+    "2. Use task_manage(create) to list specific steps\n"
+    "3. After organizing complete plan, call exit_plan_mode(summary=...) to apply to user for exiting plan\n"
+    "4. Can only execute write-class tools after user approves"
 )
 
 
@@ -55,7 +55,7 @@ class EnterPlanModeTool(BaseTool):
             "properties": {
                 "reason": {
                     "type": "string",
-                    "description": "进入 Plan mode's简短理由（告诉用户你为什么要先讨论方案）",
+                    "description": "Brief reason for entering Plan mode (tell user why you want to discuss the plan first)",
                 },
             },
             "required": ["reason"],

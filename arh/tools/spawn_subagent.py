@@ -24,9 +24,10 @@ from arh.tools.base import BaseTool, ToolResult
 logger = get_logger(__name__)
 
 _DESC = (
-    "触发一个子 Agent execute隔离子task。适用于需要多步toolcall's深度task（如对比分析、"
-    "深度调研），避免in父 Agent 's context 中heap积中间ed程。子 Agent 有强约束：只return结构化结果，"
-    "not对话、not追问、静默calltool。optional限定子 Agent 可用tool。"
+    "Trigger a sub-agent to execute isolated subtask. Suitable for deep tasks requiring multiple tool calls "
+    "(e.g., comparative analysis, in-depth research), avoiding accumulation of intermediate processes "
+    "in parent Agent's context. Sub-agent has strong constraints: only return structured results, "
+    "no conversation, no follow-up questions, silent tool calls. Optionally restrict sub-agent's available tools."
 )
 
 
@@ -110,16 +111,16 @@ class SpawnSubagentTool(BaseTool):
             "properties": {
                 "task": {
                     "type": "string",
-                    "description": "子 Agent 要complete'staskdescription。尽量清晰具体，因为子 Agent 没有父 Agent 's对话历史。",
+                    "description": "Task description for the sub-agent to complete. Be as clear and specific as possible, as the sub-agent does not have the parent agent's conversation history.",
                 },
                 "tool_allow": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "子 Agent 允许使用'stoolnamecolumntable（optional）。notset则继承父 Agent 'stool访问权限。",
+                    "description": "List of tool names the sub-agent is allowed to use (optional). If not set, inherits parent agent's tool permissions.",
                 },
                 "max_turns": {
                     "type": "integer",
-                    "description": "子 Agent 最大toolcall轮数，默认 6",
+                    "description": "Maximum number of tool call rounds for sub-agent, default 6",
                 },
             },
             "required": ["task"],

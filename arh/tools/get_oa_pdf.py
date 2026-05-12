@@ -13,9 +13,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "find论文's免费 PDF 下载链接。"
-    "input论文's DOI or Arxiv 链接，return开放getstatusand PDF URL。"
-    "when用户想「免费下载这篇论文」「找to PDF 全文」时使用此tool。"
+    "Find free PDF download links for papers.\n"
+    "Input paper's DOI or Arxiv link, returns open access status and PDF URL.\n"
+    "Use this tool when user wants to 'download this paper for free' or 'find the full PDF text'.\n"
 )
 
 
@@ -36,7 +36,7 @@ class GetOaPdfTool(BaseTool):
             "properties": {
                 "paper_id": {
                     "type": "string",
-                    "description": "论文标识符，DOI（如 10.xxxx/yyyy）or Arxiv URL/ID",
+                    "description": "Paper identifier, DOI (e.g. 10.xxxx/yyyy) or Arxiv URL/ID",
                 },
             },
             "required": ["paper_id"],

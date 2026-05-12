@@ -18,12 +18,12 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "按 glob modefindfilepath，按修改time倒序return。\n"
-    "Example pattern：\n"
-    "  - '**/*.py'        匹配所有 Python file\n"
-    "  - 'src/**/*.tsx'   匹配 src 下所有 tsx\n"
-    "  - 'tests/test_*.py' 匹配 tests 下 test_ 开头\n"
-    "默认in workspace 根directorysearch；用 path parameter指定子directory。"
+    "Find file paths by glob pattern, return sorted by modification time.\n"
+    "Example patternss:\n"
+    "  - '**/*.py'        matches all Python files\n"
+    "  - 'src/**/*.tsx'   matches all tsx under src\n"
+    "  - 'tests/test_*.py' matches test_ prefixed files under tests\n"
+    "Default search in workspace root directory; use path parameter to specify subdirectory."
 )
 
 
@@ -44,15 +44,15 @@ class GlobTool(BaseTool):
             "properties": {
                 "pattern": {
                     "type": "string",
-                    "description": "glob mode（如 '**/*.py'）",
+                    "description": "Glob pattern (e.g. '**/*.py')",
                 },
                 "path": {
                     "type": "string",
-                    "description": "search起始directory（optional，默认 workspace 根）",
+                    "description": "Search starting directory (optional, default workspace root)",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "return结果count上限（默认 200）",
+                    "description": "Maximum number of results to return (default 200)",
                 },
             },
             "required": ["pattern"],

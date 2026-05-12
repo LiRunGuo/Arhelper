@@ -46,15 +46,15 @@ class EditFileTool(BaseTool):
                 },
                 "old_string": {
                     "type": "string",
-                    "description": "要替换's原文（required精确匹配，含None白）",
+                    "description": "Original text to replace (exact match required, including whitespace)",
                 },
                 "new_string": {
                     "type": "string",
-                    "description": "替换后's新文本",
+                    "description": "New text after replacement",
                 },
                 "replace_all": {
                     "type": "boolean",
-                    "description": "isnot替换所有出现（默认 false，只替换unique一处）",
+                    "description": "Whether to replace all occurrences (default false, replace only first unique match)",
                 },
             },
             "required": ["path", "old_string", "new_string"],

@@ -27,7 +27,7 @@ SOURCE_NAME_MAP = {
     "ccf": "ccf_deadlines",
 }
 
-_STATIC_DESC = "触发数据爬取task。可指定平台（arxiv/github/huggingface/openreview/semanticscholar/openalex/pwc/dblp/ccf）进row数据采集。when用户需要get最新数据orupdatedatabase时使用。"
+_STATIC_DESC = "Trigger data crawling task. Can specify platform (arxiv/github/huggingface/openreview/semanticscholar/openalex/pwc/dblp/ccf) for data collection. Use when user needs to get latest data or update database."
 
 
 class CrawlTool(BaseTool):
@@ -62,12 +62,12 @@ class CrawlTool(BaseTool):
             "properties": {
                 "source": {
                     "type": "string",
-                    "description": "爬取平台：arxiv, github, huggingface, openreview, semanticscholar, openalex, pwc, dblp, ccf",
+                    "description": "Crawl platforms: arxiv, github, huggingface, openreview, semanticscholar, openalex, pwc, dblp, ccf",
                     "enum": ["arxiv", "github", "huggingface", "openreview", "semanticscholar", "openalex", "pwc", "dblp", "ccf"],
                 },
                 "keyword": {
                     "type": "string",
-                    "description": "爬取关key词（optional）",
+                    "description": "Crawl keywords (optional)",
                 },
             },
             "required": ["source"],

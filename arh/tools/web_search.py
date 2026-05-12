@@ -34,7 +34,7 @@ def _import_ddgs():
         return None
 
 
-_DESC = "search互联网getinfo。when用户询问实时info、新闻or需要from网上get资料时使用。"
+_DESC = "Search the internet for information. Use when user asks for real-time info, news, or needs to get materials from the internet."
 
 
 class WebSearchTool(BaseTool):
@@ -60,11 +60,11 @@ class WebSearchTool(BaseTool):
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "search查询词",
+                    "description": "Search query",
                 },
                 "num_results": {
                     "type": "integer",
-                    "description": "return结果count，默认5",
+                    "description": "Number of results to return, default 5",
                 },
             },
             "required": ["query"],
@@ -77,7 +77,7 @@ class WebSearchTool(BaseTool):
         return "DuckDuckGo 网络search"
 
     async def execute(self, **kwargs) -> ToolResult:
-        query = self._require_str(kwargs, "query", "search查询词")
+        query = self._require_str(kwargs, "query", "Search query")
         num_results = self._optional_int(kwargs, "num_results", default=5, min_val=1, max_val=20)
 
         DDGS = _import_ddgs()

@@ -14,12 +14,13 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "from已save's checkpoint resume一个被interrupt'stask，让 Agent frominterrupt点continueexecute。\n"
-    "动作：\n"
-    "- action='list': column出最近'scheck点（含 task_id、turn、savetime）\n"
-    "- action='resume' + task_id: resume指定 task 'sexecute（使用上次save's messages 续跑）\n"
-    "- action='delete' + task_id: delete某个 checkpoint\n"
-    "\n典型场景：长taskexecute中网络interrupt/重启后，用户用 /resume <task_id> 让 Agent 接ing干。"
+    "Resume an interrupted task from a saved checkpoint, allowing the Agent to continue execution from the interrupt point.\n"
+    "Actions:\n"
+    "- action='list': list recent checkpoints (with task_id, turn, save time)\n"
+    "- action='resume' + task_id: resume specified task's execution (continue using previously saved messages)\n"
+    "- action='delete' + task_id: delete a checkpoint\n"
+    "\n"
+    "Typical scenario: after network interrupt/restart during long task execution, user uses /resume <task_id> to let Agent continue.\n"
 )
 
 
@@ -41,15 +42,15 @@ class ResumeTaskTool(BaseTool):
                 "action": {
                     "type": "string",
                     "enum": ["list", "resume", "delete"],
-                    "description": "操作class型",
+                    "description": "Operation type",
                 },
                 "task_id": {
                     "type": "integer",
-                    "description": "task ID（resume/delete 必需）",
+                    "description": "Task ID (required for resume/delete)",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "list returncount（默认 20）",
+                    "description": "Number of items returned by list (default 20)",
                 },
             },
             "required": ["action"],

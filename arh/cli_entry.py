@@ -77,12 +77,12 @@ def _cmd_config(args) -> int:
             repo_cfg = Path(__file__).resolve().parent.parent / "config.yaml"
             if repo_cfg.exists():
                 cfg_path.write_text(repo_cfg.read_text(encoding="utf-8"), encoding="utf-8")
-                print(f"✓ 从模板创建 {cfg_path}")
+                print(f"✓ Created from template {cfg_path}")
         editor = os.environ.get("EDITOR") or os.environ.get("VISUAL") or "vim"
         try:
             subprocess.run([editor, str(cfg_path)], check=False)
         except FileNotFoundError:
-            print(f"✗ 找不到编辑器 {editor!r}，请设置 $EDITOR 环境变量")
+            print(f"✗ Editor not found {editor!r}，Please set $EDITOR environment variable")
             return 1
         return 0
 
@@ -90,8 +90,8 @@ def _cmd_config(args) -> int:
         from arh.core.config import get_config
         cfg_path = get_config_path()
         if not cfg_path.exists():
-            print(f"(配置文件不存在: {cfg_path})")
-            print(f"运行 `arh config edit` 创建")
+            print(f"(Config file does not exist: {cfg_path})")
+            print(f"Run `arh config edit` to create")
             return 0
         print(f"# Config path: {cfg_path}")
         print(f"# ARH_HOME:    {display_home()}")
@@ -102,7 +102,7 @@ def _cmd_config(args) -> int:
     if sub == "set":
         # arh config set key=value
         if not args.kv or "=" not in args.kv:
-            print("Usage: arh config set <key>=<value>  （例: arh config set llm.model=gpt-4）")
+            print("Usage: arh config set <key>=<value>  （e.g.: arh config set llm.model=gpt-4）")
             return 1
         import yaml
         cfg_path = get_config_path()
@@ -129,10 +129,10 @@ def _cmd_config(args) -> int:
         cur[parts[-1]] = v_val
         with open(cfg_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(data, f, allow_unicode=True, default_flow_style=False)
-        print(f"✓ ed设置 {k} = {v_val!r} → {cfg_path}")
+        print(f"✓ Set {k} = {v_val!r} → {cfg_path}")
         return 0
 
-    print(f"未知子命令: {sub}")
+    print(f"Unknown subcommand: {sub}")
     return 1
 
 
@@ -168,21 +168,21 @@ def _cmd_doctor(args) -> int:
           "推荐 3.11+；旧版本可能不兼容某些依赖")
 
     # 依赖
-    print("\n[依赖]")
+    print("\n[Dependencies]")
     for pkg in ("openai", "httpx", "yaml", "sqlalchemy", "rich", "prompt_toolkit", "pydantic"):
         try:
             __import__(pkg)
             check(f"{pkg} ed安装", True)
         except ImportError:
-            check(f"{pkg} 未安装", False, f"pip install {pkg}")
+            check(f"{pkg} not installed", False, f"pip install {pkg}")
 
     # 目录
-    print(f"\n[目录] (ARH_HOME = {display_home()})")
+    print(f"\n[Directories] (ARH_HOME = {display_home()})")
     if is_legacy_mode():
-        print(f"  ℹ 当前处于 legacy repo-local 模式（cwd 下有 data/）")
-        print(f"    推荐运行：arh migrate-home 搬到 ~/.arh")
+        print(f"  ℹ Currently in legacy repo-local mode (data/ found under cwd)")
+        print(f"    Recommended command: arh migrate-home to move to ~/.arh")
     else:
-        print(f"  ℹ 当前使用 ~/.arh 模式")
+        print(f"  ℹ Currently using ~/.arh mode")
 
     # 先确保基础目录ed存在（HOME 本身可能还没创建）
     home = get_arh_home()
@@ -196,16 +196,16 @@ def _cmd_doctor(args) -> int:
     check(f"logs/ 可写: {get_logs_dir()}", os.access(get_logs_dir(), os.W_OK))
 
     # 配置
-    print("\n[配置]")
+    print("\n[Config]")
     cfg_path = get_config_path()
     check(f"config.yaml 存在: {cfg_path}", cfg_path.exists(),
-          "运行 `arh config edit` 创建")
+          "Run `arh config edit` to create")
 
     env_path = get_env_path()
     if env_path.exists():
         check(f".env 存在: {env_path}", True)
     else:
-        print(f"  ℹ .env 不存在（可选，用于存敏感 key）")
+        print(f"  ℹ .env does not exist (optional, used to store sensitive keys)")
 
     # LLM
     print("\n[LLM]")
@@ -220,7 +220,7 @@ def _cmd_doctor(args) -> int:
         check(f"配置加载Failed: {e}", False)
 
     print(f"\n{'─' * 60}")
-    print(f"结果: {ok_count} 通过 · {fail_count} Failed")
+    print(f"Result: {ok_count} passed · {fail_count} Failed")
     return 0 if fail_count == 0 else 1
 
 
@@ -232,7 +232,7 @@ def _cmd_backup(args) -> int:
 
     home = get_arh_home()
     if not home.exists():
-        print(f"✗ ARH_HOME 不存在: {home}")
+        print(f"✗ ARH_HOME does not exist: {home}")
         return 1
 
     output = args.output or f"arh-backup-{datetime.now().strftime('%Y%m%d_%H%M%S')}.tar.gz"
@@ -246,13 +246,13 @@ def _cmd_backup(args) -> int:
             return None
         return tarinfo
 
-    print(f"📦 打包 {home} → {output}...")
+    print(f"📦 Packing {home} → {output}...")
     with tarfile.open(output, "w:gz") as tar:
         tar.add(str(home), arcname="arh", filter=_filter)
 
     size_mb = Path(output).stat().st_size / (1024 * 1024)
-    print(f"✓ 备份Complete: {output} ({size_mb:.1f} MB)")
-    print(f"  恢复命令：tar xzf {output} -C ~/  # 解压到 ~/.arh")
+    print(f"✓ Backup complete: {output} ({size_mb:.1f} MB)")
+    print(f"  Restore command：tar xzf {output} -C ~/  # extract to ~/.arh")
     return 0
 
 
@@ -262,17 +262,17 @@ def _cmd_migrate_home(args) -> int:
     from arh.core.paths import get_arh_home, is_legacy_mode
 
     if not is_legacy_mode():
-        print("ℹ 当前ed使用 ~/.arh 模式，无需迁移")
+        print("ℹ Currently using ~/.arh mode, migration not needed")
         return 0
 
     src = Path.cwd()
     dst = Path.home() / ".arh"
-    print(f"📦 迁移 {src}/{{data,logs}} → {dst}/")
+    print(f"📦 Migrating {src}/{{data,logs}} → {dst}/")
 
     if dst.exists() and any(dst.iterdir()):
-        resp = input(f"⚠ {dst} ed存在且非空。合并还是中止？(merge/abort) [abort]: ").strip().lower()
+        resp = input(f"⚠ {dst} ed存在且非空。合并还是Abort？(merge/abort) [abort]: ").strip().lower()
         if resp != "merge":
-            print("ed中止")
+            print("edAbort")
             return 1
 
     dst.mkdir(parents=True, exist_ok=True)
@@ -305,11 +305,11 @@ def _cmd_migrate_home(args) -> int:
         migrated.append("config.yaml")
 
     if migrated:
-        print(f"✓ ed迁移: {', '.join(migrated)}")
-        print(f"  下次启动会从 {dst} 读取数据")
-        print(f"  如需回滚，把 {dst} 改名或设 ARH_HOME={src} 覆盖")
+        print(f"✓ edMigrating: {', '.join(migrated)}")
+        print(f"  Next startup will read from {dst} read data")
+        print(f"  To rollback, rename {dst} or set ARH_HOME={src} to override")
     else:
-        print("ℹ 没有发现需要迁移的内容")
+        print("ℹ No content found needing migration")
     return 0
 
 
@@ -331,16 +331,16 @@ def _cmd_skills(args) -> int:
             except Exception:
                 pass
             names = sorted(skill_loader.list_skills())
-            print(f"共 {len(names)} 个 skill")
+            print(f"Total {len(names)} skills")
             for n in names:
                 s = skill_loader.get(n)
                 tag = "🧠" if "learned" in (getattr(s, "file_path", "") or "") else "⚡"
                 print(f"  {tag} {n:<30} {(s.description or '')[:60]}")
         except Exception as e:
-            print(f"✗ 列出Failed: {e}")
+            print(f"✗ Listing failed: {e}")
             return 1
         return 0
-    print(f"未知 skills 子命令: {sub}")
+    print(f"Unknown skills subcommand: {sub}")
     return 1
 
 
@@ -354,7 +354,7 @@ def _cmd_home(args) -> int:
     from arh.core.paths import get_arh_home, is_legacy_mode
     print(get_arh_home())
     if is_legacy_mode():
-        print("(legacy repo-local 模式)")
+        print("(legacy repo-local mode)")
     return 0
 
 

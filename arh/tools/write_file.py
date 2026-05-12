@@ -43,11 +43,11 @@ class WriteFileTool(BaseTool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "filepath（相对 workspace or绝对path）",
+                    "description": "File path (relative to workspace or absolute path)",
                 },
                 "content": {
                     "type": "string",
-                    "description": "要write's完整内容",
+                    "description": "Complete content to write",
                 },
             },
             "required": ["path", "content"],

@@ -11,7 +11,11 @@ from arh.core.logger import get_logger
 
 logger = get_logger(__name__)
 
-_DESC = "提供科研选题建议、趋势分析and研究None白点识别。when用户需要选题指导、研究方向建议or解某个领域's研究None白时使用。"
+
+_DESC = (
+    "Provide research topic suggestions, trend analysis and research gap identification.\n"
+    "Use when user needs topic guidance, research direction suggestions, or understanding research gaps in a field.\n"
+)
 
 
 class RecommendTool(BaseTool):
@@ -36,16 +40,16 @@ class RecommendTool(BaseTool):
             "properties": {
                 "action": {
                     "type": "string",
-                    "description": "操作class型：suggest（选题建议）、trend（趋势分析）、gap（None白点识别）、report（调研报告）",
+                    "description": "Operation type: suggest (topic suggestion), trend (trend analysis), gap (gap identification), report (survey report)",
                     "enum": ["suggest", "trend", "gap", "report"],
                 },
                 "topic": {
                     "type": "string",
-                    "description": "研究方向or选题",
+                    "description": "Research direction or topic",
                 },
                 "field": {
                     "type": "string",
-                    "description": "细分领域（optional）",
+                    "description": "Subfield (optional)",
                 },
             },
             "required": ["action", "topic"],

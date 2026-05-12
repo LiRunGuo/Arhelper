@@ -13,9 +13,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "对指定学术主题generate文献综述。"
-    "input研究主题andtime范围，return按主题分class's关key论文columntableand趋势分析。"
-    "when用户需要「综述一下X领域」「X领域's最新进展」「X方向有哪些重要工作」时使用此tool。"
+    "Generate literature review for a specified academic topic.\n"
+    "Input research topic and time range, returns a list of key papers classified by topic and trend analysis.\n"
+    "Use this tool when user needs 'review X field', 'latest progress in X field', or 'what important work exists in X direction'.\n"
 )
 
 
@@ -36,15 +36,15 @@ class LiteratureReviewTool(BaseTool):
             "properties": {
                 "topic": {
                     "type": "string",
-                    "description": "研究主题（如 'large language model', '对比学习'）",
+                    "description": "Research topic (e.g. 'large language model', 'contrastive learning')",
                 },
                 "years": {
                     "type": "integer",
-                    "description": "search最近几年's论文，默认3年",
+                    "description": "Search papers from recent years, default 3 years",
                 },
                 "max_papers": {
                     "type": "integer",
-                    "description": "最大论文数，默认15，最大30",
+                    "description": "Maximum number of papers, default 15, max 30",
                 },
             },
             "required": ["topic"],

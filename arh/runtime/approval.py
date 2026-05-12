@@ -231,7 +231,7 @@ class ApprovalGate:
             dangerous = self.is_dangerous(command)
             if dangerous:
                 self._audit("exec", command, workdir, "denied_dangerous", reason=dangerous)
-                return False, f"拒绝execute：command匹配危险mode '{dangerous}'。如确需execute，请人工干预。"
+                return False, f"Execution denied: command matches dangerous pattern '{dangerous}'. Manual intervention required if execution is necessary."
 
         # 2. PermissionMode YOLO → 放row
         try:
@@ -244,8 +244,8 @@ class ApprovalGate:
                 if st.mode == PermissionMode.PLAN:
                     self._audit("exec", command, workdir, "denied_plan_mode")
                     return False, (
-                        "when前处于 Plan mode。请先调 exit_plan_mode(summary=...) "
-                        "提交execute计划并wait用户批准。"
+                        "Currently in Plan mode. Please call exit_plan_mode(summary=...) "
+                        "to submit execution plan and wait for user approval."
                     )
         except Exception:
             pass
@@ -261,7 +261,7 @@ class ApprovalGate:
                     rule_fp=rule.fingerprint,
                     rule_scope=rule.scope,
                 )
-                return True, f"命中规则 {rule.fingerprint} ({rule.scope})"
+                return True, f"Matched rule {rule.fingerprint} ({rule.scope})"
         except Exception:
             pass
 
@@ -281,7 +281,7 @@ class ApprovalGate:
         # notin allowlist
         if self.config.ask_mode == "off":
             self._audit("exec", command, workdir, "denied_no_allowlist")
-            return False, "commandnotin白名单，且 ask_mode=off"
+            return False, "Command not in allowlist and ask_mode=off"
 
         # ask_mode in ('on-miss', 'always')
         return await self._ask_or_deny(command, workdir, "not in allowlist")
@@ -290,7 +290,7 @@ class ApprovalGate:
         """request审批（3 选item），无回调则拒绝"""
         if self._callback is None:
             self._audit("exec", command, workdir, "denied_no_callback", reason=reason)
-            return False, f"需要审批但未注册回调（{reason}）。可in集成层call approval_gate.set_approval_callback() 注册。"
+            return False, f"Approval required but no callback registered ({reason}). Register via approval_gate.set_approval_callback() in integration layer."
 
         req = ApprovalRequest(
             operation="exec",
@@ -304,7 +304,7 @@ class ApprovalGate:
         except Exception as e:
             logger.error(f"[ApprovalGate] 审批回调failed: {e}", exc_info=True)
             self._audit("exec", command, workdir, "denied_callback_error", reason=str(e))
-            return False, f"审批回调exception: {e}"
+            return False, f"Approval callback exception: {e}"
 
         # 兼容老 callback return bool
         if isinstance(ret, bool):
@@ -314,20 +314,20 @@ class ApprovalGate:
 
         if decision == ApprovalDecision.DENY:
             self._audit("exec", command, workdir, "denied_by_user")
-            return False, "用户拒绝execute"
+            return False, "User denied execution"
 
         # ALLOW_ALWAYS：write持久化规则
         if decision == ApprovalDecision.ALLOW_ALWAYS:
             try:
                 from arh.runtime.allow_rules import allow_rule_store
                 rule = allow_rule_store.add_persistent(command, operation="exec", level="family")
-                logger.info(f"[ApprovalGate] 新增持久规则: {rule.fingerprint} (cmd={command[:80]!r})")
+                logger.info(f"[ApprovalGate] Added persistent rule: {rule.fingerprint} (cmd={command[:80]!r})")
                 self._audit(
                     "exec", command, workdir,
                     "allowed_always",
                     rule_fp=rule.fingerprint,
                 )
-                return True, f"已允许并加入规则 {rule.fingerprint}"
+                return True, f"Allowed and added to rules {rule.fingerprint}"
             except Exception as e:
                 logger.warning(f"[ApprovalGate] write规则failed: {e}")
                 # 降级为 session 规则

@@ -576,6 +576,10 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
         loop = asyncio.get_event_loop()
         while self._running:
             try:
+                # Print colored border above input (Claude Code style)
+                from arh.ui.theme import COLORS
+                print(f"\033[90m{chr(9472) * 60}\033[0m")  # Dimmed horizontal line
+                
                 # Prefer prompt_toolkit
                 if self._prompt_session is not None:
                     line = await self._prompt_session.prompt_async("ARH> ")
@@ -583,6 +587,9 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                 else:
                     # Degradation path: bare input
                     line = await loop.run_in_executor(None, lambda: input("ARH> ").strip())
+                
+                # Print colored border below input (after processing)
+                # (This will be printed after the response, so we skip here)
 
                 if not line:
                     continue
@@ -609,6 +616,10 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                     except Exception as e:
                         logger.error(f"Stream processing exception: {e}", exc_info=True)
                         print(f"\n{chr(10060)} Processing exception: {e}\n")
+                    
+                    # Print bottom border after response (Claude Code style)
+                    from arh.ui.theme import COLORS
+                    print(f"\033[90m{chr(9472) * 60}\033[0m")
 
                     # Consume /queue: auto-dispatch queued messages sequentially
                     await self._drain_queue()
@@ -716,9 +727,12 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
 # ---- ApprovalGate CLI implementation ----
 
 async def cli_approval_callback(req):
-    """Terminal interactive approval callback (3-option version)
+    """Terminal interactive approval callback with numbered options (Claude Code style)
 
-    Uses Rich-themed output matching Claude Code's permission UI design.
+    Uses numbered options with keyboard navigation:
+    1. Allow once
+    2. Allow always (if supported)
+    3. Deny
 
     Returns: One of the ApprovalDecision enums
     - ALLOW_ONCE:   Allow this time only.
@@ -731,6 +745,8 @@ async def cli_approval_callback(req):
     from rich.console import Console
     from rich.panel import Panel
     from rich.text import Text
+    from prompt_toolkit import PromptSession
+    from prompt_toolkit.key_binding import KeyBindings
 
     console = Console()
 
@@ -760,50 +776,98 @@ async def cli_approval_callback(req):
     )
     console.print(panel)
 
-    # Build option prompt (Claude Code style)
+    # Build numbered options (Claude Code style)
     allow_always_supported = getattr(req, "allow_always_supported", True)
 
-    hint_text = Text()
-    hint_text.append("  [y]", style="arh.success")
-    hint_text.append(" Allow once   ", style="arh.muted")
+    console.print()  # Empty line for spacing
+
+    # Option 1: Allow once
+    opt1 = Text()
+    opt1.append("  1. ", style="arh.success")
+    opt1.append("Allow once", style="arh.text")
+    console.print(opt1)
+
+    # Option 2: Allow always (if supported)
     if allow_always_supported:
-        hint_text.append("[a]", style="arh.info")
-        hint_text.append(" Always   ", style="arh.muted")
-    hint_text.append("[n]", style="arh.error")
-    hint_text.append(" Deny: ", style="arh.muted")
+        opt2 = Text()
+        opt2.append("  2. ", style="arh.info")
+        opt2.append("Allow always (add to rules)", style="arh.text")
+        console.print(opt2)
 
-    console.print(hint_text, end="")
+    # Option 3: Deny
+    opt3 = Text()
+    opt3.append("  3. ", style="arh.error")
+    opt3.append("Deny", style="arh.text")
+    console.print(opt3)
 
-    # Get user input
-    loop = asyncio.get_event_loop()
+    console.print()  # Empty line for spacing
+
+    # Use prompt_toolkit with key bindings for 1, 2, 3
+    decision = None
+
     try:
-        try:
-            from prompt_toolkit import PromptSession
-            session = PromptSession()
-            ans_raw = await session.prompt_async("")
-            ans = (ans_raw or "").strip().lower()
-        except ImportError:
-            ans = await loop.run_in_executor(
-                None, lambda: input().strip().lower()
-            )
+        # Create key bindings to capture 1, 2, 3 directly
+        kb = KeyBindings()
+
+        @kb.add("1")
+        def _opt1(event):
+            event.app.exit(result=ApprovalDecision.ALLOW_ONCE)
+
+        if allow_always_supported:
+            @kb.add("2")
+            def _opt2(event):
+                event.app.exit(result=ApprovalDecision.ALLOW_ALWAYS)
+
+            @kb.add("3")
+            def _opt3(event):
+                event.app.exit(result=ApprovalDecision.DENY)
+        else:
+            @kb.add("2")
+            def _opt2(event):
+                event.app.exit(result=ApprovalDecision.DENY)
+
+        # Also support up/down arrow for navigation (visual feedback only)
+        # The actual selection is done via 1, 2, 3 keys
+
+        session = PromptSession(key_bindings=kb, multiline=False)
+        decision = await session.prompt_async("Choice (1/2/3): ")
+
+    except ImportError:
+        # Fallback to simple input
+        loop = asyncio.get_event_loop()
+        ans = await loop.run_in_executor(
+            None, lambda: input("Choice (1/2/3): ").strip()
+        )
+        if ans == "1":
+            decision = ApprovalDecision.ALLOW_ONCE
+        elif ans == "2" and allow_always_supported:
+            decision = ApprovalDecision.ALLOW_ALWAYS
+        else:
+            decision = ApprovalDecision.DENY
     except (EOFError, KeyboardInterrupt):
         console.print("  [arh.error]Cancelled[/]")
         return ApprovalDecision.DENY
 
-    # Process decision
-    if ans in ("a", "always"):
+    # Process decision and clear prompt
+    if decision == ApprovalDecision.ALLOW_ALWAYS:
         console.print("  [arh.info]✓ Allowed (and added to rules)[/]")
-        return ApprovalDecision.ALLOW_ALWAYS
-    if ans in ("y", "yes"):
+        # Clear the panel (move cursor up and clear)
+        console.print("\033[F" * 10, end="")  # Move up to clear
+        return decision
+    if decision == ApprovalDecision.ALLOW_ONCE:
         console.print("  [arh.success]✓ Allowed (this time only)[/]")
-        return ApprovalDecision.ALLOW_ONCE
+        console.print("\033[F" * 10, end="")  # Move up to clear
+        return decision
 
     console.print("  [arh.error]✗ Denied[/]")
+    console.print("\033[F" * 10, end="")  # Move up to clear
     return ApprovalDecision.DENY
 async def cli_skill_approval_callback(extracted_skill) -> bool:
-    """Terminal interactive Skill extraction approval callback
+    """Terminal interactive Skill extraction approval callback with numbered options
 
-    Pops up a confirmation prompt in CLI asking the user whether to save the auto-extracted Skill.
+    Uses numbered options with keyboard navigation:
+    1. Save
+    2. Skip
 
     Args:
         extracted_skill: ExtractedSkill instance
@@ -811,7 +875,8 @@ async def cli_skill_approval_callback(extracted_skill) -> bool:
     Returns:
         True=user confirmed save, False=rejected
     """
-    loop = asyncio.get_event_loop()
+    from prompt_toolkit import PromptSession
+    from prompt_toolkit.key_binding import KeyBindings
 
     border = chr(9472) * 60
     print()
@@ -825,24 +890,45 @@ async def cli_skill_approval_callback(extracted_skill) -> bool:
     print(f"| This task looks reusable. Save as a Skill?")
     print(f"{chr(9492)}{border}")
 
-    hint = "[y] Save   [n] Skip: "
+    # Build numbered options
+    print()
+    print("  1. Save")
+    print("  2. Skip")
+    print()
+
+    decision = None
 
     try:
-        try:
-            from prompt_toolkit import PromptSession
-            session = PromptSession()
-            ans_raw = await session.prompt_async(hint)
-            ans = (ans_raw or "").strip().lower()
-        except ImportError:
-            ans = await loop.run_in_executor(
-                None, lambda: input(hint).strip().lower()
-            )
+        # Create key bindings to capture 1, 2 directly
+        kb = KeyBindings()
+
+        @kb.add("1")
+        def _opt1(event):
+            event.app.exit(result=True)
+
+        @kb.add("2")
+        def _opt2(event):
+            event.app.exit(result=False)
+
+        session = PromptSession(key_bindings=kb, multiline=False)
+        decision = await session.prompt_async("Choice (1/2): ")
+
+    except ImportError:
+        # Fallback to simple input
+        loop = asyncio.get_event_loop()
+        ans = await loop.run_in_executor(
+            None, lambda: input("Choice (1/2): ").strip()
+        )
+        decision = ans == "1"
     except (EOFError, KeyboardInterrupt):
         print("(Skipped)")
         return False
 
-    if ans in ("y", "yes"):
+    # Process decision and clear prompt
+    if decision:
         print(f"  -> Saved skill '{extracted_skill.name}'")
+        print("\033[F" * 8, end="")  # Move up to clear
         return True
     print("  -> Skipped")
+    print("\033[F" * 8, end="")  # Move up to clear
     return False

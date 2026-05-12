@@ -46,15 +46,15 @@ class ReadFileTool(BaseTool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "filepath（相对when前 workspace or绝对path）",
+                    "description": "File path (relative to current workspace or absolute path)",
                 },
                 "offset": {
                     "type": "integer",
-                    "description": "起始row号（from 1 start，默认 1）",
+                    "description": "Starting line number (starts from 1, default 1)",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "最多readrow数（默认 2000）",
+                    "description": "Maximum number of lines to read (default 2000)",
                 },
             },
             "required": ["path"],

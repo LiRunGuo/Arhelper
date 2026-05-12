@@ -52,12 +52,12 @@ class RunSkillTool(BaseTool):
             "properties": {
                 "name": {
                     "type": "string",
-                    "description": "要run's skill name",
+                    "description": "Skill name to run",
                     "enum": skill_names if skill_names else ["<未load任何 skill>"],
                 },
                 "parameters": {
                     "type": "object",
-                    "description": "skill 'sparameterdict，keyvalue对形式。parameter要求见各 skill 's说明。",
+                    "description": "Skill parameters in key-value pair format. Parameter requirements see each skill's description.",
                     "additionalProperties": True,
                 },
             },

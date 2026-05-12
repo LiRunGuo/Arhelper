@@ -174,11 +174,11 @@ class AgentRuntime:
             session = request.get("session")
             if message is None or session is None:
                 logger.error(f"[Runtime {self.runtime_id}] 无效 request: {request}")
-                return "无效request"
+                return "Invalid request"
             agent_request = AgentRequest(message=message, session=session)
         else:
-            logger.error(f"[Runtime {self.runtime_id}] notsupport's request class型: {type(request)}")
-            return "notsupport'srequestclass型"
+            logger.error(f"[Runtime {self.runtime_id}] Unsupported request type: {type(request)}")
+            return "Unsupported request type"
 
         response = await self.execute(agent_request)
         return response.reply
@@ -286,11 +286,11 @@ class AgentRuntime:
             message = request.get("message")
             session = request.get("session")
             if message is None or session is None:
-                yield ErrorEvent(message="无效request", stage="dispatch_stream")
+                yield ErrorEvent(message="Invalid request", stage="dispatch_stream")
                 return
             agent_request = AgentRequest(message=message, session=session)
         else:
-            yield ErrorEvent(message=f"notsupport's request class型: {type(request)}", stage="dispatch_stream")
+            yield ErrorEvent(message=f"Unsupported request type: {type(request)}", stage="dispatch_stream")
             return
 
         ctx = self._build_context(agent_request)
@@ -331,8 +331,8 @@ class AgentRuntime:
         # 仅when用户之前显式 /mode plan 切换to plan 后保持
         if perm_state.mode == PermissionMode.PLAN:
             yield PlanModeEnter(
-                reason=f"when前处于 Plan mode（{perm_state.plan_reason or '用户切换'}），"
-                       f"writetool会被拦截。LLM 需调 exit_plan_mode 申请批准。"
+                reason=f"Currently in Plan mode ({perm_state.plan_reason or 'User switched'}), "
+                       f"write tools will be blocked. LLM needs to call exit_plan_mode to request approval."
             )
 
         # ---- PreDispatchHook short-circuit：插件 + NLU 意图，命中则skip LLM ----
@@ -418,7 +418,7 @@ class AgentRuntime:
             else:
                 provider_cls = llm_registry.get(effective_provider_name)
                 if provider_cls is None:
-                    yield ErrorEvent(message=f"LLM provider {effective_provider_name} 未注册", stage="dispatch_stream")
+                    yield ErrorEvent(message=f"LLM provider {effective_provider_name} not registered", stage="dispatch_stream")
                     return
 
                 # P1.5: 智能 Provider 选择
@@ -1071,7 +1071,7 @@ class AgentRuntime:
         from arh.runtime.checkpoint import checkpoint_store
         snap = checkpoint_store.load(task_id)
         if snap is None:
-            return AgentResponse.from_error(f"未找to task_id={task_id} 's checkpoint")
+            return AgentResponse.from_error(f"Checkpoint for task_id={task_id} not found")
 
         logger.info(
             f"[Runtime {self.runtime_id}] resume task_id={task_id} "
@@ -1091,7 +1091,7 @@ class AgentRuntime:
         effective_cfg = get_effective_llm_config()
         provider_cls = llm_registry.get(effective_provider)
         if provider_cls is None:
-            return AgentResponse.from_error(f"LLM provider {effective_provider} 未注册")
+            return AgentResponse.from_error(f"LLM provider {effective_provider} not registered")
         provider = cached_provider(
             effective_provider, effective_cfg, provider_cls,
         )

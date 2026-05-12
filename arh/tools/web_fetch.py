@@ -19,7 +19,10 @@ def _get_proxy_url() -> str:
     return os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or ""
 
 
-_DESC = "get指定 URL 's网页内容。when需要read某个网页's详细内容时使用。"
+_DESC = (
+    "Fetch web content from a specified URL.\n"
+    "Use when needing to read detailed content of a webpage.\n"
+)
 
 
 class WebFetchTool(BaseTool):
@@ -45,11 +48,11 @@ class WebFetchTool(BaseTool):
             "properties": {
                 "url": {
                     "type": "string",
-                    "description": "要get内容's网页 URL",
+                    "description": "Web page URL to fetch content from",
                 },
                 "max_length": {
                     "type": "integer",
-                    "description": "return内容's最大字符数，默认3000",
+                    "description": "Maximum number of characters to return, default 3000",
                 },
             },
             "required": ["url"],

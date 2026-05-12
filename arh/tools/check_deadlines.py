@@ -65,8 +65,9 @@ _PRIORITY_CONFS = [
 ]
 
 _DESC = (
-    "查询即将to来's CCF 会议投稿截止date。support按 CCF 等级and领域筛选。"
-    "when用户想知道「哪些 CCF A class会议快要截稿」「CV 领域有哪些 CCF 会议」时使用此tool。"
+    "Query upcoming CCF conference submission deadlines.\n"
+    "Supports filtering by CCF rank and field.\n"
+    "Use this tool when user wants to know 'which CCF Class A conferences are about to deadline' or 'what CCF conferences are in the CV field'.\n"
 )
 
 
@@ -87,16 +88,16 @@ class CheckDeadlinesTool(BaseTool):
             "properties": {
                 "ccf_rank": {
                     "type": "string",
-                    "description": "CCF 等级筛选: A, B, C（optional）",
+                    "description": "CCF rank filter: A, B, C (optional)",
                     "enum": ["A", "B", "C"],
                 },
                 "field": {
                     "type": "string",
-                    "description": "领域筛选（optional），如 AI, CV, NLP, DB, Security, SE, Network 等",
+                    "description": "Field filter (optional), e.g. AI, CV, NLP, DB, Security, SE, Network, etc.",
                 },
                 "months_ahead": {
                     "type": "integer",
-                    "description": "查询未来几个月内's截止date，默认6个月",
+                    "description": "Query deadlines within next few months, default 6 months",
                 },
             },
         }

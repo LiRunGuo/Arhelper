@@ -12,9 +12,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "findwith指定论文相似's相关论文。"
-    "input论文's Arxiv ID、DOI or Semantic Scholar URL，return S2 推荐's相似论文。"
-    "when用户想「找更多class似's论文」「扩展阅读范围」时使用此tool。"
+    "Find related papers similar to a given paper.\n"
+    "Input the paper's Arxiv ID, DOI or Semantic Scholar URL, returns similar papers recommended by S2.\n"
+    "Use this tool when user wants to 'find more similar papers' or 'expand reading scope'.\n"
 )
 
 
@@ -35,11 +35,11 @@ class FindSimilarTool(BaseTool):
             "properties": {
                 "paper_id": {
                     "type": "string",
-                    "description": "论文标识符，support Arxiv ID (如 2604.20795)、DOI、S2 URL、Arxiv URL",
+                    "description": "Paper identifier, supports Arxiv ID (e.g. 2604.20795), DOI, S2 URL, Arxiv URL",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "return结果count，默认5，最大20",
+                    "description": "Number of results to return, default 5, max 20",
                 },
             },
             "required": ["paper_id"],

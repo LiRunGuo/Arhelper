@@ -49,28 +49,28 @@ class ExecTool(BaseTool):
             "properties": {
                 "command": {
                     "type": "string",
-                    "description": "要execute's shell command",
+                    "description": "Shell command to execute",
                 },
                 "workdir": {
                     "type": "string",
-                    "description": "工作directory（optional，默认when前directory）",
+                    "description": "Working directory (optional, default current directory)",
                 },
                 "env": {
                     "type": "object",
-                    "description": "环境变量dict（optional，withwhen前环境merge）",
+                    "description": "Environment variable dict (optional, merged with current environment)",
                     "additionalProperties": {"type": "string"},
                 },
                 "yield_ms": {
                     "type": "integer",
-                    "description": "前台executewaittime（毫秒），默认 10000 (10 秒)。timeout后自动背景化。",
+                    "description": "Foreground execution wait time (ms), default 10000 (10 seconds). Auto-background after timeout.",
                 },
                 "background": {
                     "type": "boolean",
-                    "description": "isnot立即以后台modestart。默认 false。",
+                    "description": "Whether to start in background mode immediately. Default false.",
                 },
                 "timeout": {
                     "type": "integer",
-                    "description": "总timeouttime（秒，0=无限）。后台mode下仍会intimeout后尝试终止process。",
+                    "description": "Total timeout (seconds, 0=unlimited). In background mode, will attempt to terminate process after timeout.",
                 },
             },
             "required": ["command"],

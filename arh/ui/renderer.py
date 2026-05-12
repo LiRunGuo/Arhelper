@@ -10,8 +10,9 @@ StreamEvent → Rich 渲染器
 - OpenHarness：Turn 分隔、tool 参数缩进
 """
 
+import difflib
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from rich.markdown import Markdown
 from rich.panel import Panel
@@ -22,7 +23,7 @@ from rich.console import Group
 from arh.ui.console import get_console
 from arh.ui.icons import ICON, STATUS_ICON
 from arh.ui.theme import COLORS
-from arh.ui.shimmer import ShimmerSpinner, render_progress_bar
+from arh.ui.shimmer import ShimmerSpinner, ThinkingAnimator, render_progress_bar
 
 
 # 根据工具名选图标
@@ -60,10 +61,11 @@ class StreamRenderer:
         self._spinner: Optional[ShimmerSpinner] = None
         
     def _start_thinking_spinner(self) -> None:
-        """Start thinking spinner (Claude Code style)"""
+        """Start thinking animation with dynamic cyan sparkles (Claude Code style)"""
         try:
             if self._spinner is None:
-                self._spinner = ShimmerSpinner(self.console, style="arh.spinner")
+                # Use ThinkingAnimator for dynamic sparkle effect
+                self._spinner = ThinkingAnimator(self.console, style="arh.shimmer_info")
                 asyncio.create_task(self._spinner.start("Thinking..."))
         except Exception:
             pass
@@ -233,6 +235,15 @@ class StreamRenderer:
                     f"[arh.muted]{self._escape(preview)}[/]"
                 )
             )
+
+            # Render diff for file editing tools (Claude Code style)
+            if event.tool_name in ("write_file", "edit_file"):
+                old_content = getattr(event, 'old_content', None)
+                new_content = getattr(event, 'new_content', None)
+                filename = getattr(event, 'filename', '') or ''
+                
+                if old_content is not None and new_content is not None:
+                    self._render_diff_panel(old_content, new_content, filename)
             return
 
         if isinstance(event, ToolCallError):
@@ -504,7 +515,7 @@ class StreamRenderer:
             rt = get_current_runtime()
             prov = getattr(rt, "_provider", None) if rt else None
             if prov is None:
-                # 兜底：常见模型默认值
+                # 兜底：常见模型默认值，默认 1M
                 prov_default = {
                     "kimi": 200_000, "minimax": 128_000,
                     "deepseek": 64_000, "gpt-4": 128_000,
@@ -514,18 +525,21 @@ class StreamRenderer:
                     if prefix in model.lower():
                         ctx_window = val
                         break
+                # 如果没有匹配，默认 1M
+                if ctx_window == 0:
+                    ctx_window = 1_000_000
             else:
                 ctx_window = (
                     getattr(prov, "context_window", 0)
                     or getattr(getattr(prov, "model_info", None), "context_window", 0)
-                    or 0
+                    or 1_000_000  # 默认 1M
                 )
         except Exception:
             pass
 
         used = max(0, getattr(event, "total_tokens", 0) or 0)
         if ctx_window <= 0:
-            ctx_window = max(used * 4, 128_000)  # 兜底窗口
+            ctx_window = max(used * 4, 1_000_000)  # 兜底窗口 1M
 
         ratio = min(1.0, used / ctx_window)
         bar_width = 14
@@ -541,16 +555,20 @@ class StreamRenderer:
         else:
             bar_style = "arh.success"
 
-        def fmt_k(n: int) -> str:
-            return f"{n / 1000:.1f}K" if n >= 1000 else str(n)
+        def fmt_mk(n: int) -> str:
+            """Format numbers: < 1000 -> plain, < 1M -> K, >= 1M -> M"""
+            if n >= 1_000_000:
+                return f"{n / 1_000_000:.1f}M"
+            elif n >= 10_000:
+                return f"{n / 1_000:.1f}K"
+            else:
+                return str(n)
 
-        sep = " [arh.dim]│[/] "
+        sep = " │ "
         text = (
             f"  [arh.dim]⚕[/] [arh.tool_name]{self._escape(model)}[/]"
-            f"{sep}[arh.muted]{fmt_k(used)}/{fmt_k(ctx_window)}[/]"
+            f"{sep}[arh.muted]{fmt_mk(used)}/{fmt_mk(ctx_window)}[/]"
             f"{sep}[{bar_style}]\\[{bar}][/] [arh.muted]{pct}%[/]"
-            f"{sep}[arh.muted]{getattr(event, 'total_turns', 0)} turns[/]"
-            f"{sep}[arh.muted]{getattr(event, 'total_tool_calls', 0)} tools[/]"
         )
         from rich.text import Text as _Text
         return _Text.from_markup(text)
@@ -658,3 +676,58 @@ class StreamRenderer:
                 lines.append(f"  {change['content']}")
 
         return "\n".join(lines)
+
+    def _generate_unified_diff(self, old_content: str, new_content: str, filename: str = "") -> List[str]:
+        """Generate unified diff between old and new content"""
+        old_lines = old_content.splitlines(keepends=True)
+        new_lines = new_content.splitlines(keepends=True)
+
+        diff = list(difflib.unified_diff(
+            old_lines, new_lines,
+            fromfile=f"a/{filename}" if filename else "a/original",
+            tofile=f"b/{filename}" if filename else "b/modified",
+            lineterm=""
+        ))
+
+        return diff
+
+    def _render_diff_panel(self, old_content: str, new_content: str, filename: str = "") -> None:
+        """Render a diff panel (Claude Code style with collapsible sections)"""
+        diff_lines = self._generate_unified_diff(old_content, new_content, filename)
+
+        if not diff_lines:
+            return
+
+        # Format diff lines with colors
+        formatted_lines = []
+        for line in diff_lines:
+            if line.startswith("+++"):
+                formatted_lines.append(f"[arh.diff_added]{line}[/]")
+            elif line.startswith("---"):
+                formatted_lines.append(f"[arh.diff_removed]{line}[/]")
+            elif line.startswith("+"):
+                formatted_lines.append(f"[arh.diff_added]{line}[/]")
+            elif line.startswith("-"):
+                formatted_lines.append(f"[arh.diff_removed]{line}[/]")
+            elif line.startswith("@@"):
+                formatted_lines.append(f"[arh.info]{line}[/]")
+            else:
+                formatted_lines.append(line)
+
+        # Collapse if too many lines (Claude Code style)
+        max_visible = 20
+        if len(formatted_lines) > max_visible:
+            visible = formatted_lines[:max_visible]
+            visible.append(f"[arh.dim]... {len(formatted_lines) - max_visible} more lines (Press Ctrl+O to expand)[/]")
+            formatted = "\n".join(visible)
+        else:
+            formatted = "\n".join(formatted_lines)
+
+        # Display in a panel
+        self.console.print(Panel(
+            formatted,
+            title=f"[arh.panel_title]📝 Diff: {filename}[/]" if filename else "[arh.panel_title]📝 File Diff[/]",
+            title_align="left",
+            border_style=COLORS["info"],
+            padding=(0, 1),
+        ))

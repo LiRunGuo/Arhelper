@@ -13,9 +13,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "parse论文's核心内容，包含研究method、实验设计、实验结果、结论。"
-    "when用户提供论文链接or需要深入分析论文时使用。"
-    "support Arxiv 链接、DOI、Semantic Scholar URL 自动get摘要and引用info。"
+    "Parse the core content of a paper, including research methods, experimental design, experimental results, and conclusions.\n"
+    "Use when user provides a paper link or needs in-depth paper analysis.\n"
+    "Supports Arxiv links, DOI, Semantic Scholar URL to automatically get abstracts and metadata.\n"
 )
 
 
@@ -42,15 +42,15 @@ class AnalyzeTool(BaseTool):
             "properties": {
                 "paper_url": {
                     "type": "string",
-                    "description": "论文 URL or标识符（Arxiv 链接、DOI、S2 链接均可）",
+                    "description": "Paper URL or identifier (Arxiv link, DOI, S2 link all acceptable)",
                 },
                 "title": {
                     "type": "string",
-                    "description": "论文title（optional，有助于更准确's分析）",
+                    "description": "Paper title (optional, helps with more accurate analysis)",
                 },
                 "abstract": {
                     "type": "string",
-                    "description": "论文摘要（optional，如有则分析更精确）",
+                    "description": "Paper abstract (optional, if provided analysis will be more accurate)",
                 },
             },
             "required": ["paper_url"],

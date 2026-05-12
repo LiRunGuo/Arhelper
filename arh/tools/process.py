@@ -22,16 +22,16 @@ _VALID_ACTIONS = {"list", "poll", "log", "write", "kill", "status"}
 
 
 _DESC = (
-    "管理由 exec tool背景化's shell session。常见用法：\n"
-    "- action='list': column出所有 session（含status、command、run时长）\n"
-    "- action='poll' + session_id: read自上次read以来's新output（not阻塞）\n"
-    "  optional wait_ms：若when前无新output，最多wait这么多毫秒\n"
-    "- action='log' + session_id: 同 poll（语义更直白）\n"
-    "- action='write' + session_id + data: 向 stdin write（适合交互式程序）\n"
-    "  optional close_after=true：写完后close stdin\n"
-    "- action='kill' + session_id: 终止process（默认 SIGTERM）\n"
-    "  optional signal='KILL' 强制终止\n"
-    "- action='status' + session_id: 查询 session 快照"
+    "Manage shell sessions backgrounded by exec tool. Common usage:\n"
+    "- action='list': list all sessions (with status, command, runtime)\n"
+    "- action='poll' + session_id: read new output since last read (non-blocking)\n"
+    "  optional wait_ms: if no new output, wait up to this many milliseconds\n"
+    "- action='log' + session_id: same as poll (more intuitive semantics)\n"
+    "- action='write' + session_id + data: write to stdin (suitable for interactive programs)\n"
+    "  optional close_after=true: close stdin after writing\n"
+    "- action='kill' + session_id: terminate process (default SIGTERM)\n"
+    "  optional signal='KILL' for forced termination\n"
+    "- action='status' + session_id: query session snapshot\n"
 )
 
 
@@ -54,33 +54,33 @@ class ProcessTool(BaseTool):
             "properties": {
                 "action": {
                     "type": "string",
-                    "description": "操作class型",
+                    "description": "Operation type",
                     "enum": list(_VALID_ACTIONS),
                 },
                 "session_id": {
                     "type": "string",
-                    "description": "session id（list 之外's所有 action 必需）",
+                    "description": "Session id (required for all actions except list)",
                 },
                 "data": {
                     "type": "string",
-                    "description": "要write stdin 's数据（action=write 必需）",
+                    "description": "Data to write to stdin (required for action=write)",
                 },
                 "close_after": {
                     "type": "boolean",
-                    "description": "写完后close stdin（action=write optional，默认 false）",
+                    "description": "Close stdin after writing (action=write optional, default false)",
                 },
                 "signal": {
                     "type": "string",
-                    "description": "终止信号（action=kill optional，默认 TERM；optional KILL）",
+                    "description": "Termination signal (action=kill optional, default TERM; optional KILL)",
                     "enum": ["TERM", "KILL"],
                 },
                 "max_bytes": {
                     "type": "integer",
-                    "description": "poll/log 单次return's最大字符数（默认 8000）",
+                    "description": "Maximum characters returned by poll/log (default 8000)",
                 },
                 "wait_ms": {
                     "type": "integer",
-                    "description": "poll/log in无新output时最多wait's毫秒数（默认 0=not等）",
+                    "description": "Maximum milliseconds to wait when no new output (default 0=do not wait)",
                 },
             },
             "required": ["action"],

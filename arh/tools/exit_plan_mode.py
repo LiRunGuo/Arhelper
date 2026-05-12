@@ -20,12 +20,11 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "提交execute计划并申请进入executemode。\n"
-    "**使用时机**：when你已经用 task_manage(create) column出完整步骤、用调研classtool收集足够info后，"
-    "inexecute任何write性操作（write_file/edit_file/exec/crawl）之前required先call此tool。\n"
-    "**parameter**：\n"
-    "- summary: 一段简明's计划description，告诉用户你打算做什么（用户会看to并审批）\n"
-    "**结果**：用户审批通ed后进入executemode，可以callwritetool。"
+    "Submit execution plan and request to enter execute mode.\n"
+    "**When to use**: After you have used task_manage(create) to list complete steps and gathered sufficient info using read-only tools, call this tool before executing any write operations (write_file/edit_file/exec/crawl).\n"
+    "**Parameters**:\n"
+    "- summary: A concise plan description telling the user what you intend to do (the user will review and approve)\n"
+    "**Result**: After user approval, enters execute mode and you can call write tools.\n"
 )
 
 
@@ -46,7 +45,7 @@ class ExitPlanModeTool(BaseTool):
             "properties": {
                 "summary": {
                     "type": "string",
-                    "description": "execute计划摘要（用户看to并审批，请用清晰中文，column出关key步骤）",
+                    "description": "Execution plan summary (user will review and approve, please list key steps clearly)",
                 },
             },
             "required": ["summary"],

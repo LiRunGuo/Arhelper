@@ -20,12 +20,12 @@ logger = get_logger(__name__)
 
 
 _DESC = (
-    "searchfile内容（support正则）。优先用 ripgrep，not则回退 Python re。\n"
-    "- output_mode='files_with_matches'（默认）: 只return匹配'sfilepath\n"
-    "- output_mode='content': return匹配row内容（含row号）\n"
-    "- output_mode='count': return每个file's匹配数\n"
-    "- glob filter如 '*.py'，type filter如 'py'/'rust'/'js'\n"
-    "- -i size写not敏感；-n displayrow号；-A/-B/-C 上下文row（仅 content mode）"
+    "Search file content (supports regex). Prefers ripgrep, falls back to Python re.\n"
+    "- output_mode='files_with_matches' (default): only return matching file paths\n"
+    "- output_mode='content': return matching line content (with line numbers)\n"
+    "- output_mode='count': return match count for each file\n"
+    "- glob filter like '*.py', type filter like 'py'/'rust'/'js'\n"
+    "- -i case insensitive; -n display line numbers; -A/-B/-C context lines (content mode only)"
 )
 
 
@@ -63,39 +63,39 @@ class GrepTool(BaseTool):
             "properties": {
                 "pattern": {
                     "type": "string",
-                    "description": "正则table达式 pattern",
+                    "description": "Regular expression pattern",
                 },
                 "path": {
                     "type": "string",
-                    "description": "searchdirectoryorfile（optional，默认 workspace 根）",
+                    "description": "Search directory or file (optional, default workspace root)",
                 },
                 "glob": {
                     "type": "string",
-                    "description": "glob filter（如 '*.py'）",
+                    "description": "Glob filter (e.g. '*.py')",
                 },
                 "type": {
                     "type": "string",
-                    "description": "fileclass型filter（如 py/rust/js/go）",
+                    "description": "File type filter (e.g. py/rust/js/go)",
                 },
                 "output_mode": {
                     "type": "string",
                     "enum": ["files_with_matches", "content", "count"],
-                    "description": "outputmode（默认 files_with_matches）",
+                    "description": "Output mode (default files_with_matches)",
                 },
                 "-i": {
                     "type": "boolean",
-                    "description": "size写not敏感",
+                    "description": "Case insensitive",
                 },
                 "-n": {
                     "type": "boolean",
-                    "description": "content mode下displayrow号（默认 true）",
+                    "description": "Display line numbers in content mode (default true)",
                 },
-                "-A": {"type": "integer", "description": "content mode下display匹配后 N row"},
-                "-B": {"type": "integer", "description": "content mode下display匹配前 N row"},
-                "-C": {"type": "integer", "description": "content mode下display匹配前后 N row"},
+                "-A": {"type": "integer", "description": "Display N lines after match in content mode"},
+                "-B": {"type": "integer", "description": "Display N lines before match in content mode"},
+                "-C": {"type": "integer", "description": "Display N lines before and after match in content mode"},
                 "head_limit": {
                     "type": "integer",
-                    "description": "限制output条数（默认 200）",
+                    "description": "Limit number of output items (default 200)",
                 },
             },
             "required": ["pattern"],

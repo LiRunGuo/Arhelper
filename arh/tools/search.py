@@ -13,8 +13,8 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "search学术论文。support多源search（Arxiv/Semantic Scholar/OpenAlex），return论文title、author、摘要、引用数、链接等info。"
-    "when用户需要find论文时使用此tool。"
+    "Search academic papers. Supports multi-source search (Arxiv/Semantic Scholar/OpenAlex), returns paper title, authors, abstract, citation count, links, etc.\n"
+    "Use this tool when user needs to find papers.\n"
 )
 
 
@@ -40,19 +40,19 @@ class SearchTool(BaseTool):
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "search关key词，可以is英文术语or中文description",
+                    "description": "Search keywords, can be English terms or Chinese description",
                 },
                 "field": {
                     "type": "string",
-                    "description": "细分领域筛选（optional），如 NLP、CV、强化学习",
+                    "description": "Subfield filter (optional), e.g. NLP, CV, reinforcement learning",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "return结果count，默认5",
+                    "description": "Number of results to return, default 5",
                 },
                 "backend": {
                     "type": "string",
-                    "description": "search后端: arxiv(默认), semanticscholar, openalex, all(多源merge)",
+                    "description": "Search backend: arxiv (default), semanticscholar, openalex, all (multi-source merge)",
                     "enum": ["arxiv", "semanticscholar", "openalex", "all"],
                 },
             },

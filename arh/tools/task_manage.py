@@ -23,18 +23,19 @@ _VALID_ACTIONS = {"create", "update", "list", "get", "delete"}
 
 
 _DESC = (
-    "管理taskcolumntable（TODO）。Agent 应instart复杂task时使用此tool规划+追踪进度。\n"
-    "动作：\n"
-    "- action='create' + subject + description: create新task\n"
-    "- action='update' + task_id + (status/subject/...): updatetask（status: pending/in_progress/completed/deleted）\n"
-    "- action='list' + (status/limit): column出when前会话's所有task\n"
-    "- action='get' + task_id: 查看单个task详情\n"
-    "- action='delete' + task_id: 软delete\n"
-    "\n最佳实践：\n"
-    "1. 复杂task（≥3 步）先用 create 规划\n"
-    "2. start某步前先 update(status='in_progress')\n"
-    "3. 做完一个立刻 update(status='completed')，not批量\n"
-    "4. 同一时刻只允许一个task处于 in_progress"
+    "Manage task column table (TODO). Agent should use this tool to plan and track progress when starting complex tasks.\n"
+    "Actions:\n"
+    "- action='create' + subject + description: create new task\n"
+    "- action='update' + task_id + (status/subject/...): update task (status: pending/in_progress/completed/deleted)\n"
+    "- action='list' + (status/limit): list all tasks in current session\n"
+    "- action='get' + task_id: view single task details\n"
+    "- action='delete' + task_id: soft delete\n"
+    "\n"
+    "Best practices:\n"
+    "1. Use create to plan before complex tasks (>= 3 steps)\n"
+    "2. Update status to 'in_progress' before starting a step\n"
+    "3. Update status to 'completed' immediately after finishing, don't batch\n"
+    "4. Only allow one task in 'in_progress' at a time\n"
 )
 
 
@@ -55,37 +56,37 @@ class TaskManageTool(BaseTool):
             "properties": {
                 "action": {
                     "type": "string",
-                    "description": "操作class型",
+                    "description": "Operation type",
                     "enum": list(_VALID_ACTIONS),
                 },
                 "task_id": {
                     "type": "integer",
-                    "description": "task ID（update/get/delete 必需）",
+                    "description": "Task ID (required for update/get/delete)",
                 },
                 "subject": {
                     "type": "string",
-                    "description": "tasktitle（祈使语气，如 'Run tests'）",
+                    "description": "Task title (imperative mood, e.g. 'Run tests')",
                 },
                 "description": {
                     "type": "string",
-                    "description": "详细description（含验收标准）",
+                    "description": "Detailed description (including acceptance criteria)",
                 },
                 "active_form": {
                     "type": "string",
-                    "description": "进row时形式（如 'Running tests'）",
+                    "description": "Form displayed when in progress (e.g. 'Running tests')",
                 },
                 "status": {
                     "type": "string",
                     "enum": ["pending", "in_progress", "completed", "deleted"],
-                    "description": "taskstatus（update 时使用）",
+                    "description": "Task status (used when updating)",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "list returncount（默认 50）",
+                    "description": "Number of items returned by list (default 50)",
                 },
                 "include_deleted": {
                     "type": "boolean",
-                    "description": "list isnot包含已delete（默认 false）",
+                    "description": "Whether to include deleted items in list (default false)",
                 },
             },
             "required": ["action"],

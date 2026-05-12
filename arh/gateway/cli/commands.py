@@ -1344,7 +1344,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
                     count = len(or_models)
             except Exception:
                 pass
-            return f"ed刷新模型directory（{count} 个模型）"
+            return f"ed刷新模型directory（{count} models）"
 
         if subcmd in ("list", "ls"):
             prov = model_input.split()[1] if len(model_input.split()) >= 2 else ""
@@ -1353,7 +1353,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         if subcmd == "search":
             key = " ".join(model_input.split()[1:]) if len(model_input.split()) >= 2 else ""
             if not key:
-                return "Usage：`/model search <keyword>` 例：`/model search kimi`"
+                return "Usage: `/model search <keyword>` e.g.: `/model search kimi`"
             return search_models_cmd(key)
 
         if subcmd == "show":
@@ -1430,7 +1430,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
     router.register_command("/model", cmd_model)
     router.register_command("/provider", cmd_model)  # alias
 
-    # /verbose — 切换tool进度详细度
+    # /verbose — 切换Tool progress verbosity
     # 实现：通ed ARH_VERBOSE_TOOLS 环境变量影响 renderer
     async def cmd_verbose(message, session, args):
         import os as _os
@@ -1443,9 +1443,9 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         else:
             new = args.strip().lower()
             if new not in cycle:
-                return f"✗ 未知 verbose level：{new}（optional: {', '.join(cycle)}）"
+                return f"✗ Unknown verbose level：{new}（optional: {', '.join(cycle)}）"
         _os.environ["ARH_VERBOSE_TOOLS"] = new
-        return f"✓ tool进度详细度: `{current}` → `{new}`（重启后失效，Persist用 config set）"
+        return f"✓ Tool progress verbosity: `{current}` → `{new}`（Lost after restart, use config set to persist）"
 
     router.register_command("/verbose", cmd_verbose)
 
@@ -1454,13 +1454,13 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         mode_h = router._command_handlers.get("/mode")
         if mode_h:
             return await mode_h(message, session, "yolo")
-        return "✗ /mode command未注册"
+        return "✗ /mode command not registered"
 
     router.register_command("/yolo", cmd_yolo)
 
     # ============ Tools & Skills class ============
 
-    # /tools — column出可用tool / enable / disable
+    # /tools — column出Available tools / enable / disable
     async def cmd_tools(message, session, args):
         from arh.tools.registry import tool_registry
         # 确保ed auto_discover
@@ -1471,7 +1471,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
 
         if sub == "list":
             names = sorted(tool_registry.list_tools())
-            lines = [f"**🛠 可用tool**（{len(names)} 个）", ""]
+            lines = [f"**🛠 Available tools**（{len(names)} total）", ""]
             for n in names:
                 t = tool_registry.get_tool(n)
                 if t is None:
@@ -1482,7 +1482,7 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
             lines.append("")
             lines.append("说明: 🔍 = 只读  📝 = write（受权限mode约束）")
             return "\n".join(lines)
-        return "Usage: `/tools list`（enable/disable待实现）"
+        return "Usage: `/tools list` (enable/disable not yet implemented)"
 
     router.register_command("/tools", cmd_tools)
     router.register_command("/toolsets", cmd_tools)  # alias
@@ -1495,8 +1495,8 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         except Exception as e:
             return f"✗ 调度器not可用：{e}"
         if not jobs:
-            return "（when前没有定时task）"
-        lines = [f"**⏰ 定时task**（{len(jobs)} 个）", ""]
+            return "(No scheduled tasks currently)"
+        lines = [f"**⏰ 定时task**（{len(jobs)} total）", ""]
         for j in jobs:
             next_run = getattr(j, 'next_run_time', '?')
             lines.append(f"  - `{j.id}` next: {next_run}")
@@ -1524,8 +1524,8 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
         except Exception as e:
             return f"✗ 插件systemnot可用：{e}"
         if not names:
-            return "（无插件）"
-        lines = [f"**🔌 插件**（{len(names)} 个）", ""]
+            return "（No plugins）"
+        lines = [f"**🔌 插件**（{len(names)} total）", ""]
         for n in names:
             p = plugin_loader.plugins.get(n)
             version = getattr(p, 'version', '?')
@@ -1535,11 +1535,11 @@ def _register_hermes_style_commands(app, router, runtime) -> None:
     router.register_command("/plugins", cmd_plugins)
 
     # ============ Exit class ============
-    # /exit is CLI 内部process（adapter）；router 加一个别名让 /help display
+    # /exit is CLI 内部process（adapter）；router 加一total别名让 /help display
     async def cmd_exit(message, session, args):
         return (
             "💡 退出请按 Ctrl+D orinput `/quit`（CLI 内部process）。\n"
-            "  这个command只in帮助columntable里出现，本身not退出。"
+            "  这totalcommand只in帮助columntable里出现，本身not退出。"
         )
 
     router.register_command("/exit", cmd_exit)

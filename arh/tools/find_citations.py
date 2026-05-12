@@ -12,9 +12,9 @@ from arh.core.logger import get_logger
 logger = get_logger(__name__)
 
 _DESC = (
-    "find引用某篇论文's所有论文。"
-    "input论文's Arxiv ID、DOI or Semantic Scholar URL，return引用该论文's论文columntable。"
-    "when用户想知道「谁引用这篇论文」「这篇论文's影响力如何」时使用此tool。"
+    "Find all papers that cite a given paper.\n"
+    "Input the paper's Arxiv ID, DOI or Semantic Scholar URL, returns a list of papers that cite it.\n"
+    "Use this tool when user wants to know 'who cited this paper' or 'what is the impact of this paper'.\n"
 )
 
 
@@ -35,11 +35,11 @@ class FindCitationsTool(BaseTool):
             "properties": {
                 "paper_id": {
                     "type": "string",
-                    "description": "论文标识符，support Arxiv ID (如 2604.20795)、DOI、S2 URL、Arxiv URL",
+                    "description": "Paper identifier, supports Arxiv ID (e.g. 2604.20795), DOI, S2 URL, Arxiv URL",
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "return结果count，默认10，最大50",
+                    "description": "Number of results to return, default 10, max 50",
                 },
             },
             "required": ["paper_id"],
