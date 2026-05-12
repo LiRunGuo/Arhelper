@@ -7,7 +7,7 @@ exit_plan_mode 工具 — Agent 提交计划，申请进入执行模式
 1. Agent 在 plan 模式下用 read-only 工具调研、用 task_manage(create) 列出步骤
 2. Agent 调用 exit_plan_mode(summary=...)，传入完整计划摘要
 3. 此工具触发 ApprovalGate 弹审批
-4. 用户确认后，PlanModeGate 切到 EXECUTE 模式
+4. 用户确认后，PermissionMode 切到非 PLAN 模式
 5. 此后 Agent 才能调写入性工具
 """
 
@@ -73,25 +73,16 @@ class ExitPlanModeTool(BaseTool):
         except Exception:
             pass
 
-        # 新：PermissionMode 层 —— 只有 plan 模式下才需要申请 exit
-        try:
-            from arh.runtime.permission_mode import (
-                get_state, PermissionMode, exit_plan_with_approval,
-            )
-            if session_id:
-                pstate = get_state(session_id)
-                if pstate.mode != PermissionMode.PLAN:
-                    return ToolResult.ok(
-                        f"当前不处于 Plan 模式（mode={pstate.mode.value}），无需再次提交计划。"
-                    )
-        except Exception:
-            pass
-
-        # 旧 PlanModeGate 兼容
-        from arh.runtime.plan_mode import get_current_plan_gate
-        gate = get_current_plan_gate()
-        if gate is not None and gate.is_execute_mode():
-            return ToolResult.ok("已经处于执行模式，无需再次提交计划")
+        # 仅在 Plan 模式下需要申请 exit
+        from arh.runtime.permission_mode import (
+            get_state, PermissionMode, exit_plan_with_approval,
+        )
+        if session_id:
+            pstate = get_state(session_id)
+            if pstate.mode != PermissionMode.PLAN:
+                return ToolResult.ok(
+                    f"当前不处于 Plan 模式（mode={pstate.mode.value}），无需再次提交计划。"
+                )
 
         # 调用 ApprovalGate
         from arh.runtime.approval import approval_gate, ApprovalRequest, ApprovalDecision
@@ -122,27 +113,14 @@ class ExitPlanModeTool(BaseTool):
         if not approved:
             return ToolResult.auth_error("用户拒绝执行计划，请调整方案后重新提交")
 
-        # 新：切换 PermissionMode
+        # 切换 PermissionMode（PLAN -> 之前的 mode，并记录 plan summary 供 PlanModeExit 事件读取）
         if session_id:
             try:
                 exit_plan_with_approval(session_id, summary=summary)
             except Exception as e:
-                logger.debug(f"PermissionMode 切换失败（兼容模式继续）: {e}")
-
-        # 旧 gate 兼容
-        if gate is not None:
-            gate.approve_plan(summary=summary)
+                logger.debug(f"PermissionMode 切换失败: {e}")
 
         logger.info(f"[PlanMode] 计划已审批通过，进入 EXECUTE 模式: {summary[:80]}")
-
-        # 修正 3：标记 session 级已批准（同 session 20 分钟内免重复审批）
-        try:
-            from arh.runtime.plan_mode import mark_session_approved
-            if session_id:
-                mark_session_approved(session_id, summary)
-                logger.debug(f"[PlanMode] session 级已批准: {session_id}")
-        except Exception as e:
-            logger.debug(f"session 级标记失败: {e}")
 
         return ToolResult.ok(
             output=f"✓ 计划已批准，进入执行模式。可以开始执行写入性工具。",

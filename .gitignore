@@ -26,9 +26,9 @@ env/
 .env.local
 .env.production
 
-# 数据目录
-data/
-!data/.gitkeep
+# 数据目录（仅根目录的 data/ 是用户数据；arh/data/ 是 Python 包，必须追踪）
+/data/
+!/data/.gitkeep
 
 # 日志
 logs/

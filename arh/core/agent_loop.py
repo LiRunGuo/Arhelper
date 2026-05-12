@@ -564,21 +564,6 @@ class AgentLoop:
         except ImportError:
             pass
 
-        # 2) 旧 PlanModeGate 兼容（保留但弱化——新 PermissionMode 已覆盖）
-        try:
-            from arh.runtime.plan_mode import get_current_plan_gate
-            gate = get_current_plan_gate()
-            if gate is not None and tool.requires_plan() and not gate.can_call_tool(True):
-                logger.warning(
-                    f"[PlanGate-legacy] 工具 {tool_call.name} 在 plan 模式下被拦截"
-                )
-                return ToolResult.auth_error(
-                    f"工具 '{tool_call.name}' 是写入性工具，需先调用 exit_plan_mode 提交计划并通过用户审批后才能使用。"
-                    f"请先：1) 用 task_manage(create) 列出执行步骤；2) 调 exit_plan_mode(summary=...) 申请执行。"
-                )
-        except ImportError:
-            pass
-
         args = tool_call.parse_arguments()
         logger.info(f"执行工具: {tool_call.name}, 参数: {json.dumps(args, ensure_ascii=False)[:200]}")
 
