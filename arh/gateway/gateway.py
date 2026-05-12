@@ -158,8 +158,27 @@ class Gateway:
                 return
 
             request = {"message": message, "session": session}
-            async for ev in self._default_stream_dispatch(request):
-                yield ev
+            # 顶层兜底：runtime.dispatch_stream 自己有 try/except 兜底，
+            # 这里是双保险——防止 generator 自身被外部异常打断时，UI 至少
+            # 能看到 ErrorEvent + StreamEnd 而不是空白回复
+            try:
+                async for ev in self._default_stream_dispatch(request):
+                    yield ev
+            except Exception as e:
+                logger.error(
+                    f"[Gateway] dispatch_stream 异常逃逸到 gateway 层: {e}",
+                    exc_info=True,
+                )
+                from arh.core.stream_events import (
+                    ErrorEvent as _EE, StreamEnd as _SE,
+                )
+                yield _EE(
+                    message=f"派发失败: {type(e).__name__}: {e}",
+                    stage="gateway.dispatch_stream",
+                )
+                yield _SE(
+                    total_turns=0, total_tool_calls=0, total_tokens=0, success=False,
+                )
 
         return handler
 

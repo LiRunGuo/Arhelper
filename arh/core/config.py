@@ -397,6 +397,38 @@ def get_config(config_path: str = "config.yaml") -> ARHConfig:
     return _config
 
 
+def get_effective_llm_config() -> Dict[str, Any]:
+    """获取应用了 RuntimeOverride 的 LLM 配置 dict。
+
+    `config.llm.model_dump()` 是基础配置，但用户通过 `/llm set` 命令做的临时
+    覆盖（持久化到 data/llm_state/runtime.json）必须先合并进来，否则
+    "用户改了 model 但下次 dispatch 仍用旧 model" 这种 bug 会出现。
+
+    所有 dispatch_stream / resume / Provider 实例化路径都必须用这个函数，
+    而不是直接 `config.llm.model_dump()`。
+    """
+    cfg = get_config()
+    base = cfg.llm.model_dump()
+    try:
+        from arh.llm.runtime_override import get_runtime_override
+        return get_runtime_override().apply_to(base)
+    except Exception:
+        # 没装 runtime_override 模块（极端场景）/ 应用失败：用基础配置兜底
+        return base
+
+
+def get_effective_provider_name() -> str:
+    """获取当前应当使用的 LLM provider 名（应用 RuntimeOverride 后）。"""
+    cfg = get_config()
+    base_provider = cfg.llm.provider
+    try:
+        from arh.llm.runtime_override import get_runtime_override
+        ov = get_runtime_override()
+        return ov.get("provider", base_provider) or base_provider
+    except Exception:
+        return base_provider
+
+
 def reset_config():
     """重置配置实例（用于测试）"""
     global _config
