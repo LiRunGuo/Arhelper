@@ -564,6 +564,35 @@ def detect_terminal_theme() -> str:
     return 'dark'
 
 
+def get_current_theme() -> Dict:
+    """Get the current theme based on config setting.
+
+    Returns theme dict (RGB tuples) based on config.ui.theme setting.
+    Supports: auto, dark, light, dark-daltonized, light-daltonized, dark-ansi, light-ansi
+    """
+    import os
+
+    # Get theme setting from config
+    theme_setting = 'auto'
+    try:
+        from arh.core.config import get_config
+        cfg = get_config()
+        theme_setting = cfg.ui.theme
+    except Exception:
+        pass
+
+    # Resolve 'auto' to concrete theme
+    if theme_setting == 'auto':
+        theme_name = detect_terminal_theme()
+    elif theme_setting in THEME_NAMES:
+        theme_name = theme_setting
+    else:
+        # Invalid setting, fallback to auto
+        theme_name = detect_terminal_theme()
+
+    return get_theme(theme_name)
+
+
 def resolve_theme(setting: ThemeSetting) -> ThemeName:
     """Resolve 'auto' to concrete theme name"""
     if setting == 'auto':

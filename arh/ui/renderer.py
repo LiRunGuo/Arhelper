@@ -589,3 +589,48 @@ class StreamRenderer:
             if pos < len(line):
                 t.append(line[pos:])
         return t
+
+
+    # ========================
+    # Additional Claude Code-style Enhancements
+    # ========================
+
+    def _render_progress_bar(self, progress: float, width: int = 20) -> str:
+        """Render progress as a bar (Claude Code style)"""
+        filled = int(progress * width)
+        bar = "█" * filled + "░" * (width - filled)
+        pct = int(progress * 100)
+        return f"[{bar}] {pct}%"
+
+    def _format_args_as_table(self, args: dict) -> str:
+        """Format tool arguments as a compact table (Claude Code style)"""
+        if not args:
+            return ""
+
+        lines = []
+        for k, v in args.items():
+            # Truncate long values
+            v_str = str(v)
+            if len(v_str) > 80:
+                v_str = v_str[:77] + "..."
+            lines.append(f"  [arh.tool_arg_key]{k}[/] = [arh.tool_arg_val]{v_str}[/]")
+
+        return "\n".join(lines)
+
+    def _render_file_diff(self, event) -> str:
+        """Render file diff (Claude Code style)"""
+        # Get file changes from event
+        changes = getattr(event, 'changes', [])
+        if not changes:
+            return ""
+
+        lines = []
+        for change in changes:
+            if change['type'] == 'added':
+                lines.append(f"[arh.diff_added]+ {change['content']}[/]")
+            elif change['type'] == 'removed':
+                lines.append(f"[arh.diff_removed]- {change['content']}[/]")
+            else:
+                lines.append(f"  {change['content']}")
+
+        return "\n".join(lines)

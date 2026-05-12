@@ -5,6 +5,17 @@ debug: false
 command_prefix: "/"
 language: "zh-CN"
 
+# UI 主题配置
+ui:
+  theme: "auto"  # auto | dark | light | dark-daltonized | light-daltonized | dark-ansi | light-ansi
+  # auto: 自动检测终端主题（基于 $COLORFGBG 环境变量）
+  # dark: 深色主题（默认）
+  # light: 浅色主题
+  # dark-daltonized: 深色主题（色盲友好）
+  # light-daltonized: 浅色主题（色盲友好）
+  # dark-ansi: 深色主题（仅使用 16 色 ANSI 色）
+  # light-ansi: 浅色主题（仅使用 16 色 ANSI 色）
+
 # LLM 配置
 llm:
   provider: "openai"  # openai / anthropic / qwen / deepseek / ollama

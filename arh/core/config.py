@@ -271,6 +271,14 @@ class InteractionConfig(BaseModel):
     segmented_reply_interval: List[float] = Field(default=[1.5, 3.5], description="Segmented reply interval range (seconds)")
 
 
+class UIConfig(BaseModel):
+    """UI theme configuration"""
+    theme: str = Field(
+        default="auto",
+        description="UI theme: auto | dark | light | dark-daltonized | light-daltonized | dark-ansi | light-ansi"
+    )
+
+
 class ARHConfig(BaseModel):
     """ARH core configuration"""
     app_name: str = Field(default="ARH", description="Application name")
@@ -289,6 +297,7 @@ class ARHConfig(BaseModel):
     plugin: PluginConfig = Field(default_factory=PluginConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     interaction: InteractionConfig = Field(default_factory=InteractionConfig)
+    ui: UIConfig = Field(default_factory=UIConfig, description="UI theme configuration")
     providers: Dict[str, Any] = Field(default_factory=dict, description="Custom provider config")
     model_aliases: Dict[str, Any] = Field(default_factory=dict, description="Model aliases")
 
