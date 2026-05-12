@@ -400,19 +400,25 @@ class AgentRuntime:
             from arh.llm.prompt import ContextBuilder
             from arh.llm.registry import llm_registry
             from arh.tools.registry import tool_registry
-            from arh.core.config import get_config
+            from arh.core.config import (
+                get_config, get_effective_llm_config, get_effective_provider_name,
+            )
             from arh.core.agent_loop import AgentLoop
 
             config = get_config()
+            # 关键：应用 RuntimeOverride，让 /llm set model=xxx 立刻生效
+            # （不能直接 config.llm.model_dump()，那是基础配置不含 override）
+            effective_llm = get_effective_llm_config()
+            effective_provider_name = get_effective_provider_name()
 
             # 优先使用 swap_provider() 注入的 provider（模型切换后生效）
             if self._active_provider is not None:
                 provider = self._active_provider
                 active_provider_name = self._active_provider_id or config.llm.provider
             else:
-                provider_cls = llm_registry.get(config.llm.provider)
+                provider_cls = llm_registry.get(effective_provider_name)
                 if provider_cls is None:
-                    yield ErrorEvent(message=f"LLM provider {config.llm.provider} 未注册", stage="dispatch_stream")
+                    yield ErrorEvent(message=f"LLM provider {effective_provider_name} 未注册", stage="dispatch_stream")
                     return
 
                 # P1.5: 智能 Provider 选择
@@ -421,10 +427,10 @@ class AgentRuntime:
                 # - 无健康替代时不盲目降级（避免切到没装模型的 ollama）
                 # 同时：相同配置下复用 ProviderCache 缓存的实例（消除每轮重建 httpx Client）
                 from arh.llm.provider_cache import get_or_build as cached_provider
-                active_provider_name = config.llm.provider
+                active_provider_name = effective_provider_name
                 try:
                     from arh.llm.provider_registry import provider_registry
-                    primary_info = provider_registry.get(config.llm.provider)
+                    primary_info = provider_registry.get(effective_provider_name)
                     should_downgrade = (
                         primary_info is not None
                         and primary_info.health_status == "auth_failed"
@@ -436,12 +442,12 @@ class AgentRuntime:
                             alt_cls = llm_registry.get(alt.name)
                             if alt_cls is not None:
                                 logger.warning(
-                                    f"[Provider] 主 provider {config.llm.provider} "
+                                    f"[Provider] 主 provider {effective_provider_name} "
                                     f"状态为 {primary_info.health_status}，自动切换到 {alt.name}"
                                 )
                                 active_provider_name = alt.name
                                 # 用替代 provider 的配置
-                                alt_cfg = config.llm.model_dump()
+                                alt_cfg = dict(effective_llm)
                                 alt_cfg["provider"] = alt.name
                                 if alt.default_base_url:
                                     alt_cfg["base_url"] = alt.default_base_url
@@ -453,30 +459,30 @@ class AgentRuntime:
                                 provider = cached_provider(alt.name, alt_cfg, alt_cls)
                             else:
                                 provider = cached_provider(
-                                    config.llm.provider, config.llm.model_dump(), provider_cls,
+                                    effective_provider_name, effective_llm, provider_cls,
                                 )
                         else:
                             logger.warning(
                                 f"[Provider] 主 provider 认证失败但无健康替代，"
-                                f"仍用 {config.llm.provider}（会报 auth 错）"
+                                f"仍用 {effective_provider_name}（会报 auth 错）"
                             )
                             provider = cached_provider(
-                                config.llm.provider, config.llm.model_dump(), provider_cls,
+                                effective_provider_name, effective_llm, provider_cls,
                             )
                     else:
                         # 不降级（healthy/unknown/unreachable 都直接用主 provider）
                         if primary_info and primary_info.health_status == "unreachable":
                             logger.info(
-                                f"[Provider] 主 provider {config.llm.provider} 探测为 unreachable，"
+                                f"[Provider] 主 provider {effective_provider_name} 探测为 unreachable，"
                                 f"但仍尝试调用（可能是探测瞬时故障或探测端点差异）"
                             )
                         provider = cached_provider(
-                            config.llm.provider, config.llm.model_dump(), provider_cls,
+                            effective_provider_name, effective_llm, provider_cls,
                         )
                 except Exception as e:
                     logger.debug(f"Provider 健康检查失败（忽略）: {e}")
                     provider = cached_provider(
-                        config.llm.provider, config.llm.model_dump(), provider_cls,
+                        effective_provider_name, effective_llm, provider_cls,
                     )
 
             # 工具
@@ -879,6 +885,25 @@ class AgentRuntime:
                 except Exception as e:
                     logger.debug(f"对话历史保存失败: {e}")
 
+        except GeneratorExit:
+            # async generator 被外部 close（用户 Ctrl+C / 切会话）：不阻碍清理
+            raise
+        except Exception as e:
+            # 顶层兜底：dispatch_stream 任何未预期异常都通过 ErrorEvent + StreamEnd
+            # 流出去，让 UI 渲染错误而不是看到空白回复或 traceback 打穿
+            logger.error(
+                f"[Runtime {self.runtime_id}] dispatch_stream 未预期异常: {e}",
+                exc_info=True,
+            )
+            from arh.core.stream_events import StreamEnd as _SE
+            yield ErrorEvent(
+                message=f"内部错误: {type(e).__name__}: {e}",
+                stage="dispatch_stream",
+            )
+            yield _SE(
+                total_turns=0, total_tool_calls=0, total_tokens=0, success=False,
+            )
+
         finally:
             reset_artifact_tracker(tracker_token)
             reset_perm_mode(perm_token)
@@ -978,10 +1003,13 @@ class AgentRuntime:
         provider = provider_for_summary
         if provider is None:
             try:
-                config = get_config()
-                provider_cls = llm_registry.get(config.llm.provider)
+                from arh.core.config import get_effective_llm_config, get_effective_provider_name
+                from arh.llm.provider_cache import get_or_build as cached_provider
+                effective_provider = get_effective_provider_name()
+                effective_cfg = get_effective_llm_config()
+                provider_cls = llm_registry.get(effective_provider)
                 if provider_cls is not None:
-                    provider = provider_cls(config.llm.model_dump())
+                    provider = cached_provider(effective_provider, effective_cfg, provider_cls)
             except Exception as e:
                 logger.debug(f"reflect: provider 构建失败: {e}")
                 provider = None
@@ -1057,14 +1085,15 @@ class AgentRuntime:
         from arh.tools.registry import tool_registry
         from arh.llm.registry import llm_registry
         from arh.llm.provider_cache import get_or_build as cached_provider
-        from arh.core.config import get_config
+        from arh.core.config import get_effective_llm_config, get_effective_provider_name
 
-        config = get_config()
-        provider_cls = llm_registry.get(config.llm.provider)
+        effective_provider = get_effective_provider_name()
+        effective_cfg = get_effective_llm_config()
+        provider_cls = llm_registry.get(effective_provider)
         if provider_cls is None:
-            return AgentResponse.from_error(f"LLM provider {config.llm.provider} 未注册")
+            return AgentResponse.from_error(f"LLM provider {effective_provider} 未注册")
         provider = cached_provider(
-            config.llm.provider, config.llm.model_dump(), provider_cls,
+            effective_provider, effective_cfg, provider_cls,
         )
 
         loop = AgentLoop(
