@@ -79,7 +79,7 @@ class GlobTool(BaseTool):
             return ToolResult.input_error(str(e), param="path")
 
         if not os.path.isdir(search_root):
-            return ToolResult.input_error(f"path notisdirectory: {search_root}", param="path")
+            return ToolResult.input_error(f"path is not a directory: {search_root}", param="path")
 
         # 拼接 pattern
         full_pattern = os.path.join(search_root, pattern)

@@ -42,7 +42,7 @@ class EditFileTool(BaseTool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "filepath",
+                    "description": "The file path to edit (can be absolute or relative to workspace). Must be a valid file path.",
                 },
                 "old_string": {
                     "type": "string",
@@ -70,25 +70,33 @@ class EditFileTool(BaseTool):
         return 15.0
 
     def get_display_summary(self) -> str:
-        return "编辑本地file"
+        return "Edit local file (precise replacement)"
 
     async def execute(self, **kwargs) -> ToolResult:
-        path = self._require_str(kwargs, "path", "filepath")
-        # old_string 允许None？严格点：not允许
+        path = self._require_str(kwargs, "path", "path")
         old_string = kwargs.get("old_string")
         new_string = kwargs.get("new_string")
         if old_string is None or not isinstance(old_string, str):
-            return ToolResult.input_error("old_string 必填且requiredisstring", param="old_string")
+            return ToolResult.input_error(
+                "Parameter 'old_string' is required and must be a string. "
+                "Provide the exact text to find in the file.",
+                param="old_string",
+            )
         if new_string is None or not isinstance(new_string, str):
-            return ToolResult.input_error("new_string 必填且requiredisstring", param="new_string")
+            return ToolResult.input_error(
+                "Parameter 'new_string' is required and must be a string. "
+                "Provide the replacement text.",
+                param="new_string",
+            )
         if old_string == new_string:
             return ToolResult.input_error(
-                "old_string with new_string 相同，无修改意义",
+                "old_string and new_string are identical — no change would be made. "
+                "Provide different strings for old_string and new_string.",
                 param="new_string",
             )
         if old_string == "":
             return ToolResult.input_error(
-                "old_string not能为None（如要追加内容请用 write_file 重建）",
+                "old_string cannot be empty. To append content, use write_file instead.",
                 param="old_string",
             )
 
@@ -101,9 +109,9 @@ class EditFileTool(BaseTool):
             return ToolResult.input_error(str(e), param="path")
 
         if not os.path.exists(abs_path):
-            return ToolResult.not_found_error(f"filenot存in: {abs_path}")
+            return ToolResult.not_found_error(f"File does not exist: {abs_path}")
         if os.path.isdir(abs_path):
-            return ToolResult.input_error(f"pathisdirectory: {abs_path}", param="path")
+            return ToolResult.input_error(f"Path is a directory, not a file: {abs_path}", param="path")
 
         try:
             with open(abs_path, "r", encoding="utf-8") as f:
@@ -112,13 +120,15 @@ class EditFileTool(BaseTool):
             occurrences = content.count(old_string)
             if occurrences == 0:
                 return ToolResult.input_error(
-                    "old_string 未infile中找to。请先用 read_file 查看实际内容（注意None白and缩进）。",
+                    "old_string not found in file. Please use read_file to view the actual content first "
+                    "(note: whitespace and indentation must match exactly).",
                     param="old_string",
                 )
             if occurrences > 1 and not replace_all:
                 return ToolResult.input_error(
-                    f"old_string infile中出现 {occurrences} 次，notunique。"
-                    f"请：(1) 提供更长's上下文使其unique，or (2) 设 replace_all=true 全部替换。",
+                    f"old_string appears {occurrences} times in file (not unique). "
+                    f"Either (1) provide a longer context to make it unique, or "
+                    f"(2) set replace_all=true to replace all occurrences.",
                     param="old_string",
                 )
 
@@ -132,16 +142,16 @@ class EditFileTool(BaseTool):
             with open(abs_path, "w", encoding="utf-8") as f:
                 f.write(new_content)
 
-            logger.info(f"[edit_file] {abs_path} 替换 {replaced} 处")
+            logger.info(f"[edit_file] {abs_path} replaced {replaced} occurrence(s)")
 
-            # 记录to file_ops（兼容旧path）
+            # Record to file_ops (legacy path)
             try:
                 from arh.runtime.current import record_file_op
                 record_file_op("edit_file", abs_path, replaced=replaced)
             except Exception:
                 pass
 
-            # 记录to ArtifactTracker
+            # Record to ArtifactTracker
             try:
                 from arh.runtime.artifact_tracker import record_artifact, ArtifactKind
                 record_artifact(ArtifactKind.FILE_MODIFIED, path_or_id=abs_path, replaced=replaced)
@@ -149,7 +159,7 @@ class EditFileTool(BaseTool):
                 pass
 
             return ToolResult.ok(
-                output=f"✓ ed编辑 {abs_path}: 替换 {replaced} 处",
+                output=f"✓ Edited {abs_path}: replaced {replaced} occurrence(s)",
                 data={
                     "path": abs_path,
                     "replaced_count": replaced,
@@ -158,4 +168,4 @@ class EditFileTool(BaseTool):
             )
         except Exception as e:
             logger.error(f"[edit_file] failed: {e}", exc_info=True)
-            return ToolResult.internal_error(f"编辑failed: {e}")
+            return ToolResult.internal_error(f"Edit failed: {e}")

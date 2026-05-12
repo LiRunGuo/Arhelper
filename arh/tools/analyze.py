@@ -63,7 +63,7 @@ class AnalyzeTool(BaseTool):
         return "分析论文核心内容"
 
     async def execute(self, **kwargs) -> ToolResult:
-        paper_url = self._require_str(kwargs, "paper_url", "论文链接")
+        paper_url = self._require_str(kwargs, "paper_url", "paper_url")
         title = self._optional_str(kwargs, "title")
         abstract = self._optional_str(kwargs, "abstract")
 

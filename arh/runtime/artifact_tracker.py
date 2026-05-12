@@ -44,25 +44,30 @@ class ArtifactTracker:
         return len(self.artifacts) == 0
 
     def summary_text(self) -> str:
-        """generate给用户看's摘要"""
+        """Generate user-facing artifact summary.
+
+        Note: no leading/trailing horizontal rule — the CLI renderer
+        already prints its own footer/separators. Adding one here causes
+        visually nested rules (Turn rule + artifact rule + input rule).
+        """
         if self.is_empty():
             return ""
 
-        # 按 kind 分组
+        # Group by kind
         by_kind: Dict[ArtifactKind, List[Artifact]] = {}
         for a in self.artifacts:
             by_kind.setdefault(a.kind, []).append(a)
 
         lines = []
         kind_label = {
-            ArtifactKind.FILE_CREATED: "📄 createfile",
-            ArtifactKind.FILE_MODIFIED: "✏️  修改file",
-            ArtifactKind.FILE_DELETED: "🗑  deletefile",
-            ArtifactKind.PROCESS_SPAWNED: "⚙  startprocess",
-            ArtifactKind.TASK_CREATED: "📝 createtask",
-            ArtifactKind.TASK_COMPLETED: "✅ completetask",
-            ArtifactKind.DATA_CRAWLED: "🌐 抓取数据",
-            ArtifactKind.SUBAGENT_SPAWNED: "🤖 派生子 Agent",
+            ArtifactKind.FILE_CREATED: "📄 Created",
+            ArtifactKind.FILE_MODIFIED: "✏️  Modified",
+            ArtifactKind.FILE_DELETED: "🗑  Deleted",
+            ArtifactKind.PROCESS_SPAWNED: "⚙  Process",
+            ArtifactKind.TASK_CREATED: "📝 Task",
+            ArtifactKind.TASK_COMPLETED: "✅ Completed",
+            ArtifactKind.DATA_CRAWLED: "🌐 Crawled",
+            ArtifactKind.SUBAGENT_SPAWNED: "🤖 Subagent",
         }
         for kind, items in by_kind.items():
             label = kind_label.get(kind, kind.value)
@@ -71,12 +76,13 @@ class ArtifactTracker:
                 if "bytes" in it.extra:
                     extra_str = f" ({it.extra['bytes']} bytes)"
                 elif "replaced" in it.extra:
-                    extra_str = f" (替换 {it.extra['replaced']} 处)"
+                    extra_str = f" ({it.extra['replaced']} replacements)"
                 elif "exit_code" in it.extra:
                     extra_str = f" (exit={it.extra['exit_code']})"
                 lines.append(f"  • {label}: {it.path_or_id}{extra_str}")
 
-        return "\n" + "─" * 50 + "\n本次产物清单：\n" + "\n".join(lines)
+        # Compact header — no rule (renderer prints its own separators)
+        return "\n\nArtifacts in this turn:\n" + "\n".join(lines)
 
 
 # ---- contextvar ----

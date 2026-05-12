@@ -66,11 +66,11 @@ class ExportCitationTool(BaseTool):
         return True
 
     async def execute(self, **kwargs) -> ToolResult:
-        paper_id = self._require_str(kwargs, "paper_id", "论文标识符")
+        paper_id = self._require_str(kwargs, "paper_id", "paper_id")
         fmt = self._optional_str(kwargs, "format") or "bibtex"
 
         if fmt not in _FORMAT_MAP:
-            return ToolResult.input_error(f"notsupport'sformat: {fmt}，optional: bibtex, ris, apa, mla")
+            return ToolResult.input_error(f"Unsupported format: '{fmt}'. Valid formats: bibtex, ris, apa, mla")
 
         # 提取 DOI and Arxiv ID
         doi = self._extract_doi(paper_id)

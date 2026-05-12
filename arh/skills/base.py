@@ -113,12 +113,13 @@ class SkillExecutor:
         # 补默认值
         params = self.skill.fill_defaults(params)
 
-        # 渲染 prompt 作为子 Agent 的 task
+        # Render prompt as sub-agent's task
         task_prompt = self.skill.render_prompt(params)
 
-        # Skill 默认用 SubAgent 执行（隔离污染）
-        # 若不 spawn，则直接返回渲染结果（调用方可作为后续 user message）
-        if self.skill.use_subagent or True:  # v1: 总是用 SubAgent 保持一致性
+        # Skill uses SubAgent for execution by default (isolates context pollution)
+        # If use_subagent is False, return the rendered prompt directly for the caller
+        # to use as a user message
+        if self.skill.use_subagent:
             response = await runtime.spawn_subagent(
                 task=task_prompt,
                 tool_allow=self.skill.tools if self.skill.tools else None,

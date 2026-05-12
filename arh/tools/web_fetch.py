@@ -68,7 +68,7 @@ class WebFetchTool(BaseTool):
         return "get网页文本内容"
 
     async def execute(self, **kwargs) -> ToolResult:
-        url = self._require_str(kwargs, "url", "网页 URL")
+        url = self._require_str(kwargs, "url", "url")
         max_length = self._optional_int(kwargs, "max_length", default=3000, min_val=500, max_val=20000)
 
         # SSRF 防护
@@ -116,7 +116,7 @@ class WebFetchTool(BaseTool):
                 data={"url": url, "content": text, "length": len(text)},
             )
         except ImportError:
-            return ToolResult.input_error("网页get需要安装 httpx: pip install httpx")
+            return ToolResult.input_error("Web fetch requires the httpx package. Install with: pip install httpx")
         except Exception as e:
             logger.error(f"网页gettoolexecutefailed: {e}", exc_info=True)
             return ToolResult.internal_error(str(e))

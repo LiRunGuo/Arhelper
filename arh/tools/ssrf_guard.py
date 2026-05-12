@@ -57,7 +57,7 @@ def validate_url(url: str) -> str:
 
     # check协议
     if parsed.scheme not in ("http", "https"):
-        raise ToolInputError(f"notsupport's协议: {parsed.scheme}，仅support http/https", param="url")
+        raise ToolInputError(f"Unsupported协议: {parsed.scheme}，仅support http/https", param="url")
 
     # check主机名
     hostname = parsed.hostname

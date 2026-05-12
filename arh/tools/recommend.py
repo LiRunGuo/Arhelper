@@ -62,14 +62,14 @@ class RecommendTool(BaseTool):
         return "科研选题/趋势/None白点分析"
 
     async def execute(self, **kwargs) -> ToolResult:
-        action = self._require_str(kwargs, "action", "操作class型")
-        topic = self._require_str(kwargs, "topic", "研究方向")
+        action = self._require_str(kwargs, "action", "action")
+        topic = self._require_str(kwargs, "topic", "topic")
         field = self._optional_str(kwargs, "field")
 
         valid_actions = {"suggest", "trend", "gap", "report"}
         if action not in valid_actions:
             return ToolResult.input_error(
-                f"notsupport's操作class型: {action}，optional: {', '.join(sorted(valid_actions))}",
+                f"Unsupported action: '{action}'. Valid actions: {', '.join(sorted(valid_actions))}",
                 param="action",
             )
 

@@ -196,11 +196,12 @@ class BaseTool(ABC):
     # ---- optional覆盖 ----
 
     def is_read_only(self) -> bool:
-        """isnot为只读tool
+        """Whether this tool is read-only (does not modify any state)
 
-        只读toolnot修改任何status，可安全concurrentexecute。
+        Read-only tools can safely execute concurrently.
+        Default is False (safe default - tools must explicitly opt-in to read-only).
         """
-        return True
+        return False
 
     def is_concurrency_safe(self) -> bool:
         """isnotconcurrent安全"""
@@ -228,8 +229,8 @@ class BaseTool(ABC):
         return 0
 
     def get_max_result_chars(self) -> int:
-        """toolreturn给 LLM 's最大字符数"""
-        return 8000
+        """Maximum characters returned to LLM in tool result"""
+        return 20000
 
     def get_description(self, context: Optional[Dict[str, Any]] = None) -> str:
         """dynamicdescription，子class可覆盖以根据上下文调整
@@ -250,19 +251,31 @@ class BaseTool(ABC):
     # ---- ParamReader parameterverifytool ----
 
     def _require_str(self, kwargs: Dict[str, Any], key: str, label: str = "") -> str:
-        """必填stringparameter，None/缺失抛 ToolInputError
+        """Required string parameter, None/missing raises ToolInputError with helpful message
 
         Args:
-            kwargs: toolparameterdict
-            key: parameter名
-            label: error提示中'sparameter标签
+            kwargs: tool parameter dict
+            key: parameter name
+            label: parameter label for error messages
 
         Returns:
-            去除首尾None白'sstringvalue
+            Trimmed string value
         """
         val = kwargs.get(key, "")
         if not val or (isinstance(val, str) and not val.strip()):
-            raise ToolInputError(f"缺少必填parameter: {label or key}", param=key)
+            provided_keys = [k for k in kwargs.keys() if kwargs.get(k) not in (None, "")]
+            provided_summary = ", ".join(f"{k}=..." for k in provided_keys[:5]) if provided_keys else "(none)"
+            schema_props = self.input_schema.get("properties", {})
+            required_params = self.input_schema.get("required", [])
+            param_desc = schema_props.get(key, {}).get("description", "")
+            example = f' Example: {{"{key}": "/path/to/file", ...}}' if key == "path" or key == "filepath" or key == "file_path" else ""
+            raise ToolInputError(
+                f"Missing required parameter '{label or key}'. "
+                f"You provided: {{{provided_summary}}}. "
+                f"Required parameters: {required_params}. "
+                f"'{label or key}': {param_desc or 'string (required)'}{example}",
+                param=key,
+            )
         return val.strip() if isinstance(val, str) else str(val).strip()
 
     def _optional_str(self, kwargs: Dict[str, Any], key: str, default: str = "") -> str:
@@ -325,20 +338,22 @@ class BaseTool(ABC):
 # ---------------------------------------------------------------------------
 
 def normalize_tool_schema(schema: Dict[str, Any], provider: str = "openai") -> Dict[str, Any]:
-    """按 LLM 提供者归一化tool schema
+    """Normalize tool schema by LLM provider
 
-    not同 LLM 提供者对 JSON Schema 'ssupportnot同，需要针对性process：
-    - Anthropic: notsupport additionalProperties，需递归remove
-    - OpenAI: 严格mode需 additionalProperties: false
-    - Gemini: notsupport $defs
+    Different LLM providers have different JSON Schema support requirements:
+    - Anthropic: does not support additionalProperties, must recursively remove
+    - OpenAI: strict mode requires additionalProperties: false
+    - Gemini: does not support $defs
 
     Args:
-        schema: OpenAI function calling format'stool schema
-        provider: LLM 提供者标识
+        schema: OpenAI function calling format tool schema
+        provider: LLM provider identifier
 
     Returns:
-        归一化后's schema
+        Normalized schema (deep copy — original is not modified)
     """
+    import copy
+    schema = copy.deepcopy(schema)
     if provider in ("anthropic", "claude"):
         _strip_additional_properties(schema)
     elif provider in ("gemini",):

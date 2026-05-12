@@ -86,7 +86,7 @@ class CrawlTool(BaseTool):
         return "爬取平台数据"
 
     async def execute(self, **kwargs) -> ToolResult:
-        source = self._require_str(kwargs, "source", "爬取平台")
+        source = self._require_str(kwargs, "source", "source")
         keyword = self._optional_str(kwargs, "keyword")
 
         try:

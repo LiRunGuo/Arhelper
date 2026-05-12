@@ -1,36 +1,10 @@
-# ARH - AI Research Helper 依赖列表
+# ARH dependencies are managed in pyproject.toml.
+#
+# Recommended install:
+#   pip install -e .                         # core
+#   pip install -e ".[redis,academic,dev]"   # with optional extras
+#
+# This file exists only for tooling that doesn't read pyproject.toml yet.
+# Keep it minimal; do NOT add new deps here without also updating pyproject.toml.
 
-# 核心依赖
-pydantic>=2.0.0
-pyyaml>=6.0
-python-dotenv>=1.0.0
-
-# Web 框架
-fastapi>=0.100.0
-uvicorn>=0.23.0
-
-# 数据库
-sqlalchemy>=2.0.0
-
-# 定时任务
-apscheduler>=3.10.0
-
-# LLM 接入
-openai>=1.0.0
-langchain>=0.1.0
-
-# 爬虫
-arxiv>=2.1.0
-httpx>=0.24.0
-beautifulsoup4>=4.12.0
-
-# 多平台适配
-python-telegram-bot>=20.0
-
-# 缓存（可选）
-redis>=4.6.0
-
-# 工具
-rich>=13.0.0  # 终端美化输出
-
-prompt_toolkit>=3.0.0  # CLI 行编辑/历史/上下方向键
+-e .

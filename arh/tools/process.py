@@ -95,13 +95,13 @@ class ProcessTool(BaseTool):
         return 60.0
 
     def get_display_summary(self) -> str:
-        return "管理后台 shell session"
+        return "Manage background shell sessions"
 
     async def execute(self, **kwargs) -> ToolResult:
         action = self._require_str(kwargs, "action", "action")
         if action not in _VALID_ACTIONS:
             return ToolResult.input_error(
-                f"notsupport's action='{action}'，optional: {', '.join(sorted(_VALID_ACTIONS))}",
+                f"Unsupported action='{action}'. Valid actions: {', '.join(sorted(_VALID_ACTIONS))}",
                 param="action",
             )
 
@@ -165,7 +165,10 @@ class ProcessTool(BaseTool):
         if action == "write":
             data = kwargs.get("data", "")
             if not isinstance(data, str):
-                return ToolResult.input_error("data requiredisstring", param="data")
+                return ToolResult.input_error(
+                    f"Parameter 'data' must be a string, got {type(data).__name__}",
+                    param="data",
+                )
             close_after = bool(kwargs.get("close_after", False))
             result = await process_manager.write_stdin(session_id, data, close_after=close_after)
             if "error" in result:
@@ -179,7 +182,10 @@ class ProcessTool(BaseTool):
         if action == "kill":
             signal_name = self._optional_str(kwargs, "signal", default="TERM").upper()
             if signal_name not in ("TERM", "KILL"):
-                return ToolResult.input_error("signal 仅support TERM or KILL", param="signal")
+                return ToolResult.input_error(
+                    f"Signal only supports TERM or KILL, got '{signal_name}'",
+                    param="signal",
+                )
             result = await process_manager.kill(session_id, signal_name=signal_name)
             if "error" in result:
                 return ToolResult.input_error(result["error"])
@@ -189,4 +195,4 @@ class ProcessTool(BaseTool):
             )
 
         # 防御性
-        return ToolResult.input_error(f"未实现's action: {action}")
+        return ToolResult.input_error(f"Unimplemented action: {action}")

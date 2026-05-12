@@ -60,7 +60,7 @@ class LiteratureReviewTool(BaseTool):
         return True
 
     async def execute(self, **kwargs) -> ToolResult:
-        topic = self._require_str(kwargs, "topic", "研究主题")
+        topic = self._require_str(kwargs, "topic", "topic")
         years = self._optional_int(kwargs, "years", default=3, min_val=1, max_val=10)
         max_papers = self._optional_int(kwargs, "max_papers", default=15, min_val=5, max_val=30)
 

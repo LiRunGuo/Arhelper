@@ -50,13 +50,19 @@ def _count_tokens_simple(messages: List[Dict[str, Any]]) -> int:
                     total += len(enc.encode(str(args))) + 8
         return total
     except ImportError:
+        # Fallback estimation without tiktoken:
+        # - English: ~4 chars per token (len // 4)
+        # - CJK characters: ~1.5 chars per token (count CJK chars separately)
+        # Mixed content gets a weighted estimate
         text = ""
         for m in messages:
             text += str(m.get("content") or "")
             if "tool_calls" in m:
                 for tc in m.get("tool_calls", []):
                     text += str(tc.get("function", {}).get("arguments", ""))
-        return max(1, len(text) // 3)
+        cjk_count = sum(1 for c in text if '\u4e00' <= c <= '\u9fff' or '\u3000' <= c <= '\u303f')
+        non_cjk_len = len(text) - cjk_count
+        return max(1, int(non_cjk_len / 4) + int(cjk_count / 1.5))
 
 
 # ===========================================================================
@@ -65,8 +71,7 @@ def _count_tokens_simple(messages: List[Dict[str, Any]]) -> int:
 
 # Tool result summary templates
 _TOOL_SUMMARIES = {
-    "bash": "[{name}] ran `{cmd}` -> {exit}, {lines} lines output",
-    "terminal": "[{name}] ran `{cmd}` -> {exit}, {lines} lines output",
+    "exec": "[{name}] ran `{cmd}` -> {exit}, {lines} lines output",
     "read_file": "[{name}] read {path} from line {start} ({chars} chars)",
     "write_file": "[{name}] wrote {path} ({chars} chars)",
     "edit_file": "[{name}] edited {path} (replaced {count} occurrences)",
@@ -160,9 +165,13 @@ def _prune_tool_results(messages: List[Dict[str, Any]],
         if i >= tail_start:
             break  # tail region is not deduplicated
         if m.get("role") == "tool":
-            content = str(m.get("content", ""))[:500]
-            content_hash = content.strip()
-            if content_hash in seen_contents and len(content_hash) > 50:
+            content = str(m.get("content", ""))
+            # Use a hash of the full content for accurate dedup
+            # (first 2000 chars captures enough to distinguish results)
+            import hashlib
+            dedup_sample = content[:2000].strip()
+            content_hash = hashlib.md5(dedup_sample.encode()).hexdigest() if len(dedup_sample) > 50 else dedup_sample
+            if content_hash in seen_contents and len(dedup_sample) > 50:
                 # Replace with deduplication marker
                 result[i] = {
                     **m,
@@ -396,8 +405,11 @@ class ContextEngine:
             logger.info("[Compact] No old messages to compress after Phase 2")
             return pruned_messages
 
-        # -- Phase 1b: Pre-compression memory flush --
-        await self._flush_memories_before_compact(old_msgs)
+        # -- Phase 1b: Pre-compression memory flush (non-blocking) --
+        # Memory flush is best-effort — it saves info before compression but
+        # should not block the main conversation loop. Run in background.
+        import asyncio
+        asyncio.create_task(self._flush_memories_before_compact(old_msgs))
 
         # -- Phase 3: LLM structured summary --
         summary_text = ""

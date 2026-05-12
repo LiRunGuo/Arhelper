@@ -52,7 +52,7 @@ class GetOaPdfTool(BaseTool):
         return True
 
     async def execute(self, **kwargs) -> ToolResult:
-        paper_id = self._require_str(kwargs, "paper_id", "论文标识符")
+        paper_id = self._require_str(kwargs, "paper_id", "paper_id")
 
         # 提取 DOI
         doi = self._extract_doi(paper_id)

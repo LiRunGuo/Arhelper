@@ -99,13 +99,13 @@ class TaskManageTool(BaseTool):
         return 10.0
 
     def get_display_summary(self) -> str:
-        return "管理 TODO taskcolumntable"
+        return "Manage TODO task list"
 
     async def execute(self, **kwargs) -> ToolResult:
         action = self._require_str(kwargs, "action", "action")
         if action not in _VALID_ACTIONS:
             return ToolResult.input_error(
-                f"非法 action={action}, optional: {', '.join(sorted(_VALID_ACTIONS))}",
+                f"Invalid action='{action}'. Valid actions: {', '.join(sorted(_VALID_ACTIONS))}",
                 param="action",
             )
 
@@ -131,7 +131,7 @@ class TaskManageTool(BaseTool):
             except Exception as e:
                 return ToolResult.internal_error(f"createtaskfailed: {e}")
             return ToolResult.ok(
-                output=f"✓ 已createtask #{task.id}: {task.subject}",
+                output=f"✓ Created task #{task.id}: {task.subject}",
                 data=task.to_dict(),
             )
 
@@ -158,16 +158,20 @@ class TaskManageTool(BaseTool):
                 data={"tasks": [t.to_dict() for t in tasks], "count": len(tasks)},
             )
 
-        # 其余 action 需要 task_id
+        # Remaining actions require task_id
         task_id = kwargs.get("task_id")
         if task_id is None or not isinstance(task_id, int):
-            return ToolResult.input_error("task_id 必填且requiredisinteger", param="task_id")
+            return ToolResult.input_error(
+                f"Parameter 'task_id' is required and must be an integer. "
+                f"You provided: {type(task_id).__name__} = {task_id!r}",
+                param="task_id",
+            )
 
         # ---- get ----
         if action == "get":
             task = task_store.get(task_id)
             if task is None:
-                return ToolResult.not_found_error(f"task #{task_id} not存in")
+                return ToolResult.not_found_error(f"task #{task_id} not found")
             lines = [
                 f"task #{task.id}",
                 f"  status: {task.status}",
@@ -199,7 +203,7 @@ class TaskManageTool(BaseTool):
             if task is None:
                 return ToolResult.not_found_error(f"task #{task_id} not存in")
             return ToolResult.ok(
-                output=f"✓ 已updatetask #{task_id}: status={task.status} subject={task.subject}",
+                output=f"✓ Updated task #{task_id}: status={task.status} subject={task.subject}",
                 data=task.to_dict(),
             )
 
@@ -207,7 +211,7 @@ class TaskManageTool(BaseTool):
         if action == "delete":
             ok = task_store.delete(task_id)
             if not ok:
-                return ToolResult.not_found_error(f"task #{task_id} not存in")
-            return ToolResult.ok(output=f"✓ 已deletetask #{task_id}", data={"id": task_id})
+                return ToolResult.not_found_error(f"task #{task_id} not found")
+            return ToolResult.ok(output=f"✓ Deleted task #{task_id}", data={"id": task_id})
 
-        return ToolResult.input_error(f"未实现's action: {action}")
+        return ToolResult.input_error(f"Unimplemented action: {action}")

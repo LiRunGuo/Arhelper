@@ -75,7 +75,7 @@ class EnterPlanModeTool(BaseTool):
         return "进入 Plan mode"
 
     async def execute(self, **kwargs) -> ToolResult:
-        reason = self._require_str(kwargs, "reason", "进入 plan 's理由")
+        reason = self._require_str(kwargs, "reason", "reason")
 
         session_id = ""
         try:
@@ -104,12 +104,12 @@ class EnterPlanModeTool(BaseTool):
         logger.info(f"[PermissionMode] session={session_id} 由 LLM 主动进入 Plan mode，原因: {reason[:80]}")
         return ToolResult.ok(
             output=(
-                f"✓ 已进入 Plan mode。\n"
-                f"原因：{reason}\n\n"
-                f"接下来请：\n"
-                f"1) 用只读tool（read_file/grep/glob/search_paper/web_search 等）收集info\n"
-                f"2) 用 task_manage(create) column出具体execute步骤\n"
-                f"3) 方案清晰后调 exit_plan_mode(summary=...) 向用户申请批准"
+                f"✓ Entered Plan mode.\n"
+                f"Reason: {reason}\n\n"
+                f"Next steps:\n"
+                f"1) Use read-only tools (read_file/grep/glob/search_paper/web_search) to gather information\n"
+                f"2) Use task_manage(create) to list specific execution steps\n"
+                f"3) When the plan is clear, call exit_plan_mode(summary=...) to request user approval"
             ),
             data={"mode": "plan", "reason": reason},
         )

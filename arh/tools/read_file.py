@@ -73,7 +73,7 @@ class ReadFileTool(BaseTool):
         return "read本地file"
 
     async def execute(self, **kwargs) -> ToolResult:
-        path = self._require_str(kwargs, "path", "filepath")
+        path = self._require_str(kwargs, "path", "path")
         offset = self._optional_int(kwargs, "offset", default=1, min_val=1)
         limit = self._optional_int(kwargs, "limit", default=DEFAULT_LIMIT, min_val=1, max_val=10000)
 
@@ -84,18 +84,24 @@ class ReadFileTool(BaseTool):
             return ToolResult.input_error(str(e), param="path")
 
         if not os.path.exists(abs_path):
-            return ToolResult.not_found_error(f"filenot存in: {abs_path}")
+            return ToolResult.not_found_error(f"File not found: {abs_path}")
         if os.path.isdir(abs_path):
-            return ToolResult.input_error(f"pathisdirectory，notisfile: {abs_path}", param="path")
+            return ToolResult.input_error(f"Path is a directory, not a file: {abs_path}", param="path")
 
         try:
             size = os.path.getsize(abs_path)
             if size > fs_policy.max_read_bytes:
                 return ToolResult.input_error(
-                    f"fileed大 ({size} bytes > 限制 {fs_policy.max_read_bytes}). "
-                    f"请用 offset + limit 分块read。",
+                    f"File too large ({size} bytes > limit {fs_policy.max_read_bytes}). "
+                    f"Use offset + limit to read in chunks.",
                     param="path",
                 )
+
+            # Count total lines first for observability
+            total_lines = 0
+            with open(abs_path, "r", encoding="utf-8", errors="replace") as f:
+                for _ in f:
+                    total_lines += 1
 
             with open(abs_path, "r", encoding="utf-8", errors="replace") as f:
                 lines = []
@@ -104,37 +110,31 @@ class ReadFileTool(BaseTool):
                         continue
                     if i >= offset + limit:
                         break
-                    # 去掉末尾换row
                     line = line.rstrip("\n")
                     if len(line) > MAX_LINE_CHARS:
-                        line = line[:MAX_LINE_CHARS] + "...[截断]"
+                        line = line[:MAX_LINE_CHARS] + "...[truncated]"
                     lines.append(f"{i:6d}\t{line}")
-
-                # checkisnot还有更多row
-                has_more = False
-                # 试ing再读一row
-                try:
-                    next_line = f.readline()
-                    has_more = bool(next_line)
-                except Exception:
-                    pass
 
             if not lines:
                 return ToolResult.ok(
-                    f"file存in但 offset={offset} 超出范围（file可能少于 {offset} row）",
-                    data={"path": abs_path, "lines_read": 0, "offset": offset},
+                    f"File exists but offset={offset} exceeds total lines ({total_lines}). "
+                    f"Use offset between 1 and {total_lines}.",
+                    data={"path": abs_path, "total_lines": total_lines, "lines_read": 0, "offset": offset},
                 )
 
             output_text = "\n".join(lines)
-            footer = ""
+            end_line = offset + len(lines) - 1
+            has_more = end_line < total_lines
+            footer = f"\n\nShowing lines {offset}-{end_line} of {total_lines}"
             if has_more:
-                next_offset = offset + len(lines)
-                footer = f"\n\n... 还有更多row未read。continue请用 offset={next_offset}"
+                next_offset = end_line + 1
+                footer += f". Use offset={next_offset} to read more."
 
             return ToolResult.ok(
                 output=output_text + footer,
                 data={
                     "path": abs_path,
+                    "total_lines": total_lines,
                     "lines_read": len(lines),
                     "offset": offset,
                     "has_more": has_more,
@@ -143,4 +143,4 @@ class ReadFileTool(BaseTool):
             )
         except Exception as e:
             logger.error(f"[read_file] failed: {e}", exc_info=True)
-            return ToolResult.internal_error(f"readfailed: {e}")
+            return ToolResult.internal_error(f"Read failed: {e}")

@@ -60,7 +60,7 @@ class FindCodeTool(BaseTool):
         return True
 
     async def execute(self, **kwargs) -> ToolResult:
-        paper_id = self._require_str(kwargs, "paper_id", "论文标识符")
+        paper_id = self._require_str(kwargs, "paper_id", "paper_id")
         query_type = self._optional_str(kwargs, "type") or "both"
         limit = self._optional_int(kwargs, "limit", default=5, min_val=1, max_val=20)
 

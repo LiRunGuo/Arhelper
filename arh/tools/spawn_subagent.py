@@ -14,6 +14,7 @@ Limitations:
 - Maximum depth 2 layers (guaranteed by SubAgentManager)
 - Child Agent has independent system prompt (strong constraint, doesn't inherit parent)
 - Child Agent cannot access parent conversation, only task description as input
+- Progress events are published to event_bus for UI/CLI real-time display
 """
 
 from typing import Any, Dict, List, Optional
@@ -31,71 +32,71 @@ _DESC = (
 )
 
 
-# 参考 Claude Code 's buildChildMessage——子 Agent 's task 包裹
+# Reference Claude Code's buildChildMessage -- child Agent's task wrapper
 _SUBAGENT_TASK_WRAPPER = """<task_subagent>
-停下，先读这条说明。
+Stop and read this instruction first.
 
-你is一个子 Agent 工作process，notis主 Agent。
+You are a sub-agent worker process, not the main Agent.
 
-**硬约束（required遵守）**：
-1. not要对话、not要反问、not要"我可以帮您..."这class前奏
-2. not要output meta 评论（"让我先想想"、"我将start"）
-3. 直接用tool干活（read_file / grep / glob / search_paper / write_file 等）
-4. **toolcall之间not要output文本**；所有文本只in最终 report 里
-5. 严格控制intask范围内，not要延伸调研
-6. 除非task明确要求，report not超ed **500 字**
-7. 回复required以 `Scope:` 开头，format见下方
-8. 报告完就停。not要问"还需要什么"
+**Hard constraints (must follow)**:
+1. No dialogue, no counter-questions, no "I can help you..." preamble
+2. No meta-commentary ("Let me think first", "I will start")
+3. Use tools directly (read_file / grep / glob / search_paper / write_file etc.)
+4. **No text output between tool calls**; all text only in the final report
+5. Strictly stay within task scope, no exploratory tangents
+6. Unless task explicitly requires, report must not exceed **500 words**
+7. Reply must start with `Scope:`, format see below
+8. Report and stop. No "Need anything else?"
 
-**outputformat**（严格照抄，无前言）：
+**Output format** (strict, no preamble):
 ```
-Scope: <一句话复述你'stask范围>
-Result: <关key结论；限定in Scope 内>
-Key files: <相关file绝对path，若无则省略整row>
-Files changed: <修改ed'sfilecolumntable；若无则省略整row>
-Issues: <需要父 Agent 注意's问题；若无则省略整row>
+Scope: <one-sentence summary of your task scope>
+Result: <key conclusions; limited to Scope>
+Key files: <related file absolute paths, or omit this line>
+Files changed: <list of modified files; or omit this line>
+Issues: <issues requiring parent Agent's attention; or omit this line>
 ```
 
-**task**：
+**Task**:
 </task_subagent>
 
 {task}"""
 
 
-# 子 Agent 'sisolated system prompt（not继承父）
-_SUBAGENT_SYSTEM_PROMPT = """你is ARH 's子 Agent 工作process。你from父 Agent 那里收to一个范围明确'stask，
-你's职责is用tool把它complete，然后return一份结构化's简短报告。
+# Child Agent's isolated system prompt (doesn't inherit parent)
+_SUBAGENT_SYSTEM_PROMPT = """You are an ARH sub-agent worker process. You receive a well-scoped task from the parent agent,
+your job is to complete it using tools and return a structured brief report.
 
-## 硬约束
-1. **静默execute**：toolcall之间not要output任何文字；所有文字只出现in最终 report 中
-2. **限定范围**：not要做task之外's探索
-3. **报告限 500 字**；required以 `Scope:` 开头
-4. **not对话**：not反问用户、not写前言、not写 "让我思考..."、not写"好's"
-5. **not再 spawn 子 Agent**：你ed经is子 Agent，not能再嵌套
-6. **简洁直接**：代码引用用 `filepath:row号` format
+## Hard Constraints
+1. **Silent execution**: No text output between tool calls; all text only in the final report
+2. **Scoped**: Do not explore beyond the task scope
+3. **Report limit 500 words**; must start with `Scope:`
+4. **No dialogue**: No counter-questions, no preamble, no "Let me think...", no "OK"
+5. **No nested sub-agents**: You are already a sub-agent, cannot spawn another
+6. **Concise and direct**: Code references use `filepath:line` format
 
-## 工作方式
-- 先用只读tool（read_file / grep / glob / search_paper 等）收集info
-- 必要时才callwritetool（write前confirmintask范围内）
-- info收够 **立刻** stoptoolcall，按formatoutput report
+## Workflow
+- Use read-only tools first (read_file / grep / glob / search_paper etc.) to collect information
+- Only call write tools when necessary (confirm within task scope before writing)
+- Once enough information is collected, **immediately** stop tool calls and output report
 
-## 报告format（严格）
+## Report format (strict)
 ```
-Scope: <一句话复述task>
-Result: <关key结论>
-Key files: <相关filepath>
-Files changed: <修改'sfilepath>
-Issues: <需要父 Agent 关注's问题>
+Scope: <one-sentence summary of task>
+Result: <key conclusions>
+Key files: <related file paths>
+Files changed: <modified file paths>
+Issues: <issues requiring parent Agent's attention>
 ```
 
-没有关keyinfo's那几row可以省略；但 `Scope:` and `Result:` required有。
+Lines without key information can be omitted; but `Scope:` and `Result:` are required.
 """
 
 
 class SpawnSubagentTool(BaseTool):
     concurrency_class = "exclusive"
 
-    """spawn 子 Agent tool"""
+    """spawn sub-agent tool"""
 
     @property
     def name(self) -> str:
@@ -127,48 +128,65 @@ class SpawnSubagentTool(BaseTool):
         }
 
     def is_read_only(self) -> bool:
-        # 子 Agent 可能call写tool（如 crawl），整体视为非只读
+        # Sub-agent may call write tools (e.g., crawl), treat as non-read-only
         return False
 
     def get_timeout(self) -> float:
-        return 360.0  # 6 分钟，允许子 Agent 多轮toolcall
+        return 360.0  # 6 minutes, allow sub-agent multiple tool call rounds
 
     def get_display_summary(self) -> str:
-        return "触发子 Agent execute隔离task"
+        return "Trigger sub-agent to execute isolated task"
 
     async def execute(self, **kwargs) -> ToolResult:
-        task = self._require_str(kwargs, "task", "taskdescription")
+        task = self._require_str(kwargs, "task", "task description")
         tool_allow: Optional[List[str]] = kwargs.get("tool_allow")
         max_turns = self._optional_int(kwargs, "max_turns", default=6, min_val=1, max_val=15)
 
-        # getwhen前 runtime
+        # Get current runtime
         from arh.runtime.current import get_current_runtime, get_current_session
         runtime = get_current_runtime()
         if runtime is None:
-            return ToolResult.internal_error("未能getwhen前 AgentRuntime 上下文")
+            return ToolResult.internal_error("Failed to get current AgentRuntime context")
 
         session = get_current_session()
 
-        # 规范化 tool_allow
+        # Normalize tool_allow
         if tool_allow is not None:
             if isinstance(tool_allow, str):
                 tool_allow = [tool_allow]
             elif not isinstance(tool_allow, list):
-                return ToolResult.input_error("tool_allow requiredisstringarray", param="tool_allow")
-            # 防止子 Agent 再 spawn（防止无限递归fromtool层加一道保险）
+                return ToolResult.input_error("tool_allow must be a string array", param="tool_allow")
+            # Prevent sub-agent from spawning further (prevent infinite recursion from tool layer)
             tool_allow = [t for t in tool_allow if t != "spawn_subagent"]
 
-        # 包裹 task：加强约束（Claude Code 风格）
+        # Wrap task: add constraints (Claude Code style)
         wrapped_task = _SUBAGENT_TASK_WRAPPER.format(task=task.strip())
 
+        # Progress callback: publish events to event_bus for UI/CLI display
+        def _on_progress(info: Dict[str, Any]) -> None:
+            try:
+                from arh.core.events import event_bus
+                import asyncio
+                asyncio.get_event_loop().create_task(
+                    event_bus.publish("agent.subagent.progress", info)
+                )
+            except Exception:
+                pass
+            logger.debug(
+                f"[SubAgent progress] {info.get('subagent_id', '?')} "
+                f"{info.get('status', '?')} turn={info.get('turn', '?')} "
+                f"tool={info.get('tool_name', '-')}"
+            )
+
         try:
-            logger.info(f"[spawn_subagent] 触发子 Agent, task={task[:80]!r}")
+            logger.info(f"[spawn_subagent] Triggering sub-agent, task={task[:80]!r}")
             response = await runtime.spawn_subagent(
                 task=wrapped_task,
                 tool_allow=tool_allow,
                 max_turns=max_turns,
                 parent_session=session,
                 system_prompt_override=_SUBAGENT_SYSTEM_PROMPT,
+                progress_callback=_on_progress,
             )
         except Exception as e:
             logger.error(f"[spawn_subagent] failed: {e}", exc_info=True)

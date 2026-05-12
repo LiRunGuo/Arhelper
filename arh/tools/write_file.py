@@ -43,11 +43,11 @@ class WriteFileTool(BaseTool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "File path (relative to workspace or absolute path)",
+                    "description": "The file path to write (can be absolute or relative to workspace). Must be a valid file path, e.g. '/home/user/project/src/main.py'",
                 },
                 "content": {
                     "type": "string",
-                    "description": "Complete content to write",
+                    "description": "The complete content to write to the file. Must be the full file content, not empty or partial.",
                 },
             },
             "required": ["path", "content"],
@@ -63,16 +63,25 @@ class WriteFileTool(BaseTool):
         return 15.0
 
     def get_display_summary(self) -> str:
-        return "create/覆盖本地file"
+        return "Create/overwrite local file"
 
     async def execute(self, **kwargs) -> ToolResult:
-        path = self._require_str(kwargs, "path", "filepath")
-        # content 允许Nonestring，但required存in key
+        path = self._require_str(kwargs, "path", "path")
+        # content must be provided
         if "content" not in kwargs:
-            return ToolResult.input_error("缺少必填parameter: content", param="content")
+            return ToolResult.input_error(
+                "Missing required parameter 'content'. "
+                "You must provide the full file content as a string. "
+                "Example: {\"path\": \"/path/to/file.py\", \"content\": \"print('hello')\"}",
+                param="content",
+            )
         content = kwargs.get("content", "")
         if not isinstance(content, str):
-            return ToolResult.input_error("content requiredisstring", param="content")
+            return ToolResult.input_error(
+                f"Parameter 'content' must be a string, got {type(content).__name__}. "
+                "Provide the full file content as a string value.",
+                param="content",
+            )
 
         from arh.runtime.fs_policy import fs_policy
         try:
@@ -80,20 +89,32 @@ class WriteFileTool(BaseTool):
         except Exception as e:
             return ToolResult.input_error(str(e), param="path")
 
-        # sizecheck
+        # size check
         byte_size = len(content.encode("utf-8"))
         if byte_size > fs_policy.max_write_bytes:
             return ToolResult.input_error(
-                f"内容ed大 ({byte_size} bytes > 限制 {fs_policy.max_write_bytes})",
+                f"Content too large ({byte_size} bytes > limit {fs_policy.max_write_bytes})",
                 param="content",
             )
 
         if os.path.isdir(abs_path):
-            return ToolResult.input_error(f"pathisdirectory，not能 write_file: {abs_path}", param="path")
+            return ToolResult.input_error(f"Path is a directory, cannot write_file: {abs_path}", param="path")
 
         try:
             existed = os.path.exists(abs_path)
-            # create父directory
+
+            # Tool constraint: when overwriting an existing file, warn if content appears incomplete
+            # This prevents the model from accidentally overwriting with empty/partial content
+            if existed and byte_size == 0:
+                return ToolResult.input_error(
+                    f"File already exists at {abs_path} but content is empty. "
+                    "Overwriting an existing file with empty content is usually a mistake. "
+                    "If you want to clear the file, use edit_file instead. "
+                    "If you intended to write content, make sure to include the full file content in the 'content' parameter.",
+                    param="content",
+                )
+
+            # create parent directory
             parent = os.path.dirname(abs_path)
             if parent and not os.path.exists(parent):
                 os.makedirs(parent, exist_ok=True)
@@ -101,17 +122,17 @@ class WriteFileTool(BaseTool):
             with open(abs_path, "w", encoding="utf-8") as f:
                 f.write(content)
 
-            action = "覆盖" if existed else "create"
+            action = "overwritten" if existed else "created"
             logger.info(f"[write_file] {action} {abs_path} ({byte_size} bytes)")
 
-            # 记录to file_ops（兼容旧path）
+            # Record to file_ops (legacy path)
             try:
                 from arh.runtime.current import record_file_op
                 record_file_op("write_file", abs_path, action=action, bytes=byte_size)
             except Exception:
                 pass
 
-            # 记录to ArtifactTracker（Phase K 新机制）
+            # Record to ArtifactTracker (Phase K mechanism)
             try:
                 from arh.runtime.artifact_tracker import record_artifact, ArtifactKind
                 kind = ArtifactKind.FILE_CREATED if not existed else ArtifactKind.FILE_MODIFIED
@@ -120,7 +141,7 @@ class WriteFileTool(BaseTool):
                 pass
 
             return ToolResult.ok(
-                output=f"✓ ed{action}file: {abs_path} ({byte_size} bytes, {len(content.splitlines())} row)",
+                output=f"✓ {action} file: {abs_path} ({byte_size} bytes, {len(content.splitlines())} lines)",
                 data={
                     "path": abs_path,
                     "bytes_written": byte_size,
@@ -130,4 +151,4 @@ class WriteFileTool(BaseTool):
             )
         except Exception as e:
             logger.error(f"[write_file] failed: {e}", exc_info=True)
-            return ToolResult.internal_error(f"writefailed: {e}")
+            return ToolResult.internal_error(f"Write failed: {e}")

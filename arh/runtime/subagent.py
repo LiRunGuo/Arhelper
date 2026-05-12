@@ -1,22 +1,23 @@
 """
-SubAgent 管理器 — process内轻量隔离
+SubAgent Manager -- In-process lightweight isolation
 
-参考 OpenClaw 's Master-Slave Agent 编排，
-supportin AgentRuntime 中 spawn 子 Agent execute隔离task。
+References OpenClaw's Master-Slave Agent orchestration,
+supporting AgentRuntime spawning child Agents to execute isolated tasks.
 
-设计要点（Python 简化版）：
-- 子 Agent isisolated's AgentRuntime instance，shared LLM provider and ToolRegistry
-- 子 Agent 默认disable PreDispatchHook（task is结构化指令，无需 NLU 短路）
-- 通ed tool_allow/tool_deny 限制子 Agent 'stool权限
-- 通ed max_depth=2 防止无限递归
-- 用 asyncio.wait_for supporttimeoutcancel
+Design points (Python simplified version):
+- Child Agent is an isolated AgentRuntime instance, sharing LLM provider and ToolRegistry
+- Child Agent disables PreDispatchHook by default (task is structured instruction, no NLU short-circuit needed)
+- Restrict child Agent's tool permissions via tool_allow/tool_deny
+- Prevent infinite recursion via max_depth=2
+- Support timeout cancellation via asyncio.wait_for
+- Progress callback: parent agent receives turn-level updates during sub-agent execution
 
-SubAgent not建议做跨process隔离（ed重），仅做 asyncio task级隔离。
+SubAgent does not do cross-process isolation (too heavy), only asyncio task-level isolation.
 """
 
 import asyncio
 import uuid
-from typing import Any, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from arh.core.logger import get_logger
 from arh.gateway.base import UnifiedMessage
@@ -27,20 +28,21 @@ from arh.runtime.request import AgentRequest, AgentResponse
 logger = get_logger(__name__)
 
 DEFAULT_MAX_DEPTH = 2
-DEFAULT_SUBAGENT_TIMEOUT = 300.0  # 5 分钟
+DEFAULT_SUBAGENT_TIMEOUT = 300.0  # 5 minutes
 
 
 class SubAgentError(Exception):
-    """SubAgent 相关error"""
+    """SubAgent-related error"""
 
 
 class SubAgentManager:
-    """SubAgent 管理器
+    """SubAgent Manager
 
-    负责：
-    - spawn(): create子 Runtime 并runtask
-    - 深度限制（防止无限递归）
-    - timeoutcancel
+    Responsibilities:
+    - spawn(): create child Runtime and run task
+    - Depth limiting (prevent infinite recursion)
+    - Timeout cancellation
+    - Progress reporting via callback
     """
 
     def __init__(self, max_depth: int = DEFAULT_MAX_DEPTH):
@@ -57,39 +59,42 @@ class SubAgentManager:
         persona_id: Optional[str] = None,
         parent_session: Optional[SessionInfo] = None,
         system_prompt_override: Optional[str] = None,
+        progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> AgentResponse:
-        """spawn 一个子 Agent executetask
+        """Spawn a child Agent to execute a task
 
         Args:
-            parent_runtime: 父 Runtime
-            task: 子taskdescription（会作为子 Agent 's user message）
-            tool_allow: 子 Agent 可用tool白名单
-            tool_deny: 子 Agent disabletool黑名单
-            max_turns: 子 Agent 最大toolcall轮数
-            timeout: 子 Agent executetimeout秒数
-            persona_id: 子 Agent 's persona
-            parent_session: 父会话info（用于传递 conversation_id）
-            system_prompt_override: 子 Agent isolated system prompt（若传入则not继承父）
+            parent_runtime: Parent Runtime
+            task: Subtask description (will be used as child Agent's user message)
+            tool_allow: Tool whitelist for child Agent
+            tool_deny: Tool blacklist for child Agent
+            max_turns: Maximum tool call rounds for child Agent
+            timeout: Execution timeout in seconds
+            persona_id: Child Agent's persona
+            parent_session: Parent session info (for passing conversation_id)
+            system_prompt_override: Isolated system prompt for child Agent (if provided, doesn't inherit parent)
+            progress_callback: Optional callback invoked with progress dict on each turn.
+                Dict keys: turn, total_turns, tool_calls_made, current_tool, status
 
         Returns:
-            AgentResponse，reply fieldis子 Agent 's最终结果
+            AgentResponse, reply field is child Agent's final result
 
         Raises:
-            SubAgentError: 超ed深度限制or其他error
+            SubAgentError: Exceeded depth limit or other error
         """
-        # 深度check
+        # Depth check
         if parent_runtime.depth >= self.max_depth:
             raise SubAgentError(
-                f"SubAgent 深度超限 (when前 {parent_runtime.depth} >= max {self.max_depth})"
+                f"SubAgent depth exceeded (current {parent_runtime.depth} >= max {self.max_depth})"
             )
 
-        # generate子 Runtime ID
+        # Generate child Runtime ID
         sub_id = f"{parent_runtime.runtime_id}.sub-{uuid.uuid4().hex[:6]}"
         logger.info(f"[SubAgent] spawn subagent {sub_id} for task={task[:80]!r}")
 
-        # 构建子 Runtime；默认disable PreDispatchHook
-        # （SubAgent task is结构化指令而非用户原始input，
-        # not应被 NLU 误识别为 search/topic_research 等意图而短路）
+        # Build child Runtime; disable PreDispatchHook by default
+        # (SubAgent task is structured instruction, not raw user input,
+        # shouldn't be short-circuited by NLU intent detection)
         sub_runtime = AgentRuntime(
             runtime_id=sub_id,
             max_turns=max_turns,
@@ -97,12 +102,12 @@ class SubAgentManager:
             tool_deny=tool_deny,
             parent_runtime=parent_runtime,
             memory_scope="isolated",
-            predispatch_hooks=[],  # 显式None链，disable所有短路 hook
+            predispatch_hooks=[],  # Disable all short-circuit hooks
         )
 
-        # 构建子 Agent 's request
-        #   - 使用父 session 's channel/user_id（memory 上下文一致）
-        #   - chat_id 换成新's（避免污染父 conversation）
+        # Build child Agent's request
+        #   - Use parent session's channel/user_id (memory context consistency)
+        #   - New chat_id (avoid polluting parent conversation)
         if parent_session is None:
             parent_session = SessionInfo(
                 session_id=f"subagent:{sub_id}",
@@ -117,7 +122,7 @@ class SubAgentManager:
             channel=parent_session.channel,
             user_id=parent_session.user_id,
             chat_id=f"subagent:{sub_id}",
-            conversation_id=None,  # 子 Agent notwrite父 conversation
+            conversation_id=None,  # Child Agent doesn't write to parent conversation
         )
 
         sub_message = UnifiedMessage(
@@ -138,22 +143,100 @@ class SubAgentManager:
         )
 
         try:
-            response = await asyncio.wait_for(
-                sub_runtime.execute(sub_request),
-                timeout=timeout,
+            # Use dispatch_stream instead of execute to intercept progress events
+            from arh.core.stream_events import (
+                StreamEnd, TextComplete, TurnStart, TurnEnd,
+                ToolCallStart, ToolCallComplete, ToolCallError, ErrorEvent,
             )
+
+            final_text = ""
+            last_stream_end: Optional[StreamEnd] = None
+            last_error: Optional[str] = None
+            current_turn = 0
+            total_tool_calls = 0
+
+            async with asyncio.timeout(timeout):
+                async for ev in sub_runtime.dispatch_stream(sub_request):
+                    if isinstance(ev, TurnStart):
+                        current_turn = ev.turn
+                        if progress_callback:
+                            progress_callback({
+                                "subagent_id": sub_id,
+                                "status": "turn_start",
+                                "turn": ev.turn,
+                                "tool_calls_made": total_tool_calls,
+                            })
+                    elif isinstance(ev, ToolCallStart):
+                        total_tool_calls += 1
+                        if progress_callback:
+                            progress_callback({
+                                "subagent_id": sub_id,
+                                "status": "tool_call",
+                                "turn": current_turn,
+                                "tool_name": ev.tool_name,
+                                "tool_calls_made": total_tool_calls,
+                            })
+                    elif isinstance(ev, ToolCallComplete):
+                        if progress_callback:
+                            progress_callback({
+                                "subagent_id": sub_id,
+                                "status": "tool_complete",
+                                "turn": current_turn,
+                                "tool_name": ev.tool_name,
+                                "duration_ms": ev.duration_ms,
+                                "tool_calls_made": total_tool_calls,
+                            })
+                    elif isinstance(ev, ToolCallError):
+                        if progress_callback:
+                            progress_callback({
+                                "subagent_id": sub_id,
+                                "status": "tool_error",
+                                "turn": current_turn,
+                                "tool_name": ev.tool_name,
+                                "error": ev.error,
+                                "tool_calls_made": total_tool_calls,
+                            })
+                    elif isinstance(ev, TurnEnd):
+                        if progress_callback:
+                            progress_callback({
+                                "subagent_id": sub_id,
+                                "status": "turn_end",
+                                "turn": ev.turn,
+                                "tool_calls_in_turn": ev.tool_calls_in_turn,
+                                "tool_calls_made": total_tool_calls,
+                            })
+                    elif isinstance(ev, TextComplete):
+                        if ev.is_final:
+                            final_text = ev.text
+                    elif isinstance(ev, ErrorEvent):
+                        last_error = ev.message
+                    elif isinstance(ev, StreamEnd):
+                        last_stream_end = ev
+
+            if last_error and not final_text:
+                response = AgentResponse.from_error(last_error)
+            else:
+                response = AgentResponse(
+                    reply=final_text,
+                    is_error=last_error is not None and not final_text,
+                    error_message=last_error if not final_text else None,
+                    tool_calls_made=last_stream_end.total_tool_calls if last_stream_end else total_tool_calls,
+                    turns=last_stream_end.total_turns if last_stream_end else current_turn,
+                )
+
             logger.info(
                 f"[SubAgent] {sub_id} complete tool_calls={response.tool_calls_made} "
                 f"turns={response.turns}"
             )
             return response
+
         except asyncio.TimeoutError:
             logger.warning(f"[SubAgent] {sub_id} timeout ({timeout}s)")
-            return AgentResponse.from_error(f"SubAgent executetimeout ({timeout}s)")
+            return AgentResponse.from_error(f"SubAgent execution timeout ({timeout}s)")
         except Exception as e:
-            logger.error(f"[SubAgent] {sub_id} executefailed: {e}", exc_info=True)
+            logger.error(f"[SubAgent] {sub_id} execution failed: {e}", exc_info=True)
             return AgentResponse.from_error(str(e))
 
 
-# globalinstance
+# Global instance
 subagent_manager = SubAgentManager()

@@ -40,21 +40,113 @@ Or use Docker:
 docker compose up
 ```
 
-Copy the environment template and fill in your API key:
+## Configuration (Important)
+
+ARH supports three ways to configure LLM settings (in order of priority):
+
+### 1. Environment Variables (Recommended)
+
+Create `~/.arh/.env` file (NOT the project directory):
 
 ```bash
-cp .env.example .env
-$EDITOR .env      # Fill in ARH_LLM_API_KEY (required), optional ARH_LLM_BASE_URL / ARH_LLM_MODEL
+mkdir -p ~/.arh
+cp .env.example ~/.arh/.env
+$EDITOR ~/.arh/.env
 ```
 
-(Optional) Copy config template:
+Fill in at least:
+```bash
+# Required: Your LLM API Key
+ARH_LLM_API_KEY=sk-or-v1-...    # OpenRouter key
+# OR
+ARH_LLM_API_KEY=sk-...           # OpenAI / DeepSeek direct key
+
+# Optional: Custom API endpoint (for OpenRouter, Azure, etc.)
+ARH_LLM_BASE_URL=https://openrouter.ai/api/v1
+
+# Optional: Model name (default: gpt-3.5-turbo)
+ARH_LLM_MODEL=deepseek/deepseek-v4-flash
+```
+
+You can also export in shell (for current session only):
+```bash
+export ARH_LLM_API_KEY="sk-..."
+export ARH_LLM_BASE_URL="https://openrouter.ai/api/v1"
+export ARH_LLM_MODEL="deepseek/deepseek-v4-flash"
+```
+
+### 2. Config File (`~/.arh/config.yaml`)
+
+Copy and edit the config template:
+```bash
+cp config.yaml.example ~/.arh/config.yaml
+$EDITOR ~/.arh/config.yaml
+```
+
+Key settings:
+```yaml
+llm:
+  provider: "openai"        # openai / anthropic / deepseek / ollama / openrouter
+  api_key: "${ARH_LLM_API_KEY}"  # Reference env var or put key directly
+  base_url: "${ARH_LLM_BASE_URL}" # Custom endpoint (OpenRouter, etc.)
+  model: "deepseek/deepseek-v4-flash"
+  temperature: 0.7
+  max_tokens: 2048
+```
+
+### 3. Project Directory (Legacy)
+
+For development only: `config.yaml` or `.env` in project root (ARH will detect them, but **NOT recommended** for security).
+
+---
+
+## Provider Examples
+
+### OpenRouter (Recommended - Access 200+ Models)
 
 ```bash
-cp config.yaml.example config.yaml
-$EDITOR config.yaml    # Adjust provider / model / gateway / crawler etc.
+# ~/.arh/.env
+ARH_LLM_API_KEY=sk-or-v1-...
+ARH_LLM_BASE_URL=https://openrouter.ai/api/v1
+ARH_LLM_MODEL=deepseek/deepseek-v4-flash
 ```
 
-`.env` is in `.gitignore` and **will never be committed**.
+Search models: `/model search <keyword>`
+
+### OpenAI
+
+```bash
+ARH_LLM_API_KEY=sk-...
+ARH_LLM_BASE_URL=https://api.openai.com/v1
+ARH_LLM_MODEL=gpt-4o
+```
+
+### DeepSeek (Direct)
+
+```bash
+ARH_LLM_API_KEY=sk-...
+ARH_LLM_BASE_URL=https://api.deepseek.com
+ARH_LLM_MODEL=deepseek-chat
+```
+
+### Ollama (Local)
+
+```bash
+# No API key needed
+ARH_LLM_API_KEY=ollama
+ARH_LLM_BASE_URL=http://localhost:11434/v1
+ARH_LLM_MODEL=llama3
+```
+
+### Anthropic (Claude)
+
+```bash
+ARH_LLM_API_KEY=sk-ant-...
+ARH_LLM_BASE_URL=https://api.anthropic.com
+ARH_LLM_MODEL=claude-3-5-sonnet-20241022
+```
+
+---
 
 Check installation status:
 
@@ -125,7 +217,7 @@ ARH runs with maximum security posture by default:
 - **Gateway Authentication**: `config.yaml` `gateway.security.auth_mode` supports `none` / `token` / `password`. When set to `token` or `password`, unauthenticated requests are rejected.
 - **SSRF Protection**: `web_fetch` tool has built-in SSRF Guard that blocks requests to internal network addresses.
 - **Filesystem Policy**: `fs_policy` whitelist / blacklist to restrict paths Agent can read/write.
-- **`.env` Isolation**: Sensitive info (API keys) stored in `.env`, excluded from `.gitignore`, never committed.
+- **`.env` Isolation**: Sensitive info (API keys) stored in `.env`, included in `.gitignore`, never committed.
 
 ---
 
@@ -171,39 +263,32 @@ Location: `arh/skills/builtin/`. Format: YAML frontmatter + Markdown body.
 
 ---
 
-## Configuration
+## Configuration Reference
 
-All configuration in `config.yaml.example`. Key sections:
+> **See [Configuration (Important)](#configuration-important) section above for detailed setup guide.**
+
+### Key `config.yaml` Settings
 
 ```yaml
 llm:
-  provider: "openai"        # openai / anthropic / ollama
-  api_key: "${ARH_LLM_API_KEY}"  # Reference .env variable
-  model: "gpt-3.5-turbo"
+  provider: "openai"        # openai / anthropic / deepseek / ollama
+  api_key: "${ARH_LLM_API_KEY}"  # Reference env var or put key directly
+  base_url: "${ARH_LLM_BASE_URL}" # Custom endpoint (OpenRouter, etc.)
+  model: "deepseek/deepseek-v4-flash"
+  temperature: 0.7
+  max_tokens: 2048
   fallback:
-    enabled: false
-    fallback_models: []     # e.g. ["openai/gpt-4", "ollama/llama3"]
-
-security:
-  auto_compact_threshold: 100000
-  compress_threshold_ratio: 0.8
-
-gateway:
-  enabled_channels: ["cli"]  # cli / telegram (feishu / wechat in development)
-  security:
-    auth_mode: "none"        # none / token / password
+    enabled: true
+    fallback_models: []     # e.g. ["openai/gpt-4o", "ollama/llama3"]
 
 crawler:
-  enabled_platforms: ["arxiv", "huggingface", "github", "semantic_scholar", "openalex"]
-  keywords: ["large language model", "computer vision"]
-  semantic_scholar_api_key: ""   # Recommended, significantly improves S2 rate
   unpaywall_email: ""            # Required, Unpaywall API needs it
   crossref_email: ""             # Recommended, enters Crossref polite pool
   openalex_email: ""             # Optional, enters OpenAlex polite pool
 
-memory:
-  auto_extract: true
-  extract_interval_turns: 10
+gateway:
+  security:
+    auth_mode: "none"        # none / token / password
 ```
 
 ### Environment Variables
@@ -211,8 +296,8 @@ memory:
 | Variable | Purpose | Example |
 | --- | --- | --- |
 | `ARH_LLM_API_KEY` | LLM API key (**required**) | `sk-...` |
-| `ARH_LLM_BASE_URL` | Custom API endpoint | `https://api.openai.com/v1` |
-| `ARH_LLM_MODEL` | Override default model | `gpt-4o` |
+| `ARH_LLM_BASE_URL` | Custom API endpoint | `https://openrouter.ai/api/v1` |
+| `ARH_LLM_MODEL` | Override default model | `deepseek/deepseek-v4-flash` |
 | `ARH_DEBUG` | Debug mode | `true` |
 | `ARH_GATEWAY_PORT` | Gateway port | `8900` |
 | `ARH_GATEWAY_TOKEN` | Gateway auth token | `my-secret-token` |
@@ -221,7 +306,7 @@ memory:
 | `CROSSREF_EMAIL` | Crossref API email (recommended) | `you@example.com` |
 | `OPENALEX_EMAIL` | OpenAlex API email (optional) | `you@example.com` |
 
-Environment variables can be referenced in config file as `${ENV_VAR}`.
+> Environment variables can be referenced in `config.yaml` as `${ENV_VAR}`.
 
 ---
 

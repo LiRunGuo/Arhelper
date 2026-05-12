@@ -66,7 +66,7 @@ class SearchTool(BaseTool):
         return "search学术论文"
 
     async def execute(self, **kwargs) -> ToolResult:
-        query = self._require_str(kwargs, "query", "search关key词")
+        query = self._require_str(kwargs, "query", "query")
         field = self._optional_str(kwargs, "field")
         limit = self._optional_int(kwargs, "limit", default=5, min_val=1, max_val=20)
         backend = self._optional_str(kwargs, "backend") or "arxiv"

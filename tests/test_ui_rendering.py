@@ -132,10 +132,16 @@ async def test_renderer_plain_vs_markdown_path():
 
 @pytest.mark.asyncio
 async def test_turnstart_does_not_crash_rule():
-    """回归测试 #1：TurnStart turn>1 走 Rule 分支，不应抛 UnboundLocalError
+    """Regression test #1: TurnStart with turn>1 must not raise.
 
-    历史 bug：render() 方法后段有 `from rich.rule import Rule`，导致 Rule
-    被 Python 认为是局部变量，前段分支引用时抛 UnboundLocalError。
+    Historical bug: render() had `from rich.rule import Rule` deep in the
+    method body, which made Python treat Rule as a local variable, causing
+    UnboundLocalError when earlier branches referenced it.
+
+    Current behavior (post-2026-05): TurnStart for turn>1 only emits a
+    single blank line — the turn number is shown on the LLMCallEnd
+    summary line ('Turn N · Xms · Yt → calling tools') so we don't
+    duplicate it here.
     """
     from arh.ui.renderer import StreamRenderer
     from arh.core.stream_events import TurnStart
@@ -146,10 +152,10 @@ async def test_turnstart_does_not_crash_rule():
     console = Console(file=buf, force_terminal=False, width=80, legacy_windows=False)
     renderer = StreamRenderer(console=console, show_llm_turns=True)
 
-    # turn>1 走 Rule 分支
+    # turn>1 path — must not crash. Output should contain at least a newline.
     await renderer.render(TurnStart(turn=2))
     out = buf.getvalue()
-    assert "Turn 2" in out, f"应渲染 Turn 2，实际 {out!r}"
+    assert "\n" in out, f"expected at least a blank line for TurnStart(turn=2), got {out!r}"
 
 
 @pytest.mark.asyncio

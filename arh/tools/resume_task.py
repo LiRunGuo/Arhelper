@@ -68,7 +68,7 @@ class ResumeTaskTool(BaseTool):
     async def execute(self, **kwargs) -> ToolResult:
         action = self._require_str(kwargs, "action", "action")
         if action not in ("list", "resume", "delete"):
-            return ToolResult.input_error(f"非法 action={action}", param="action")
+            return ToolResult.input_error(f"Invalid action={action}", param="action")
 
         from arh.runtime.checkpoint import checkpoint_store
 
@@ -93,14 +93,17 @@ class ResumeTaskTool(BaseTool):
         # 其余 action 需要 task_id
         task_id = kwargs.get("task_id")
         if task_id is None or not isinstance(task_id, int):
-            return ToolResult.input_error("task_id 必填且requiredisinteger", param="task_id")
+            return ToolResult.input_error(
+                f"Parameter 'task_id' is required and must be an integer, got {type(task_id).__name__}",
+                param="task_id",
+            )
 
         # ---- delete ----
         if action == "delete":
             ok = checkpoint_store.delete(task_id)
             if not ok:
-                return ToolResult.not_found_error(f"checkpoint task_id={task_id} not存in")
-            return ToolResult.ok(f"✓ 已delete checkpoint task_id={task_id}")
+                return ToolResult.not_found_error(f"checkpoint task_id={task_id} not found")
+            return ToolResult.ok(f"✓ Deleted checkpoint task_id={task_id}")
 
         # ---- resume ----
         if action == "resume":
@@ -128,4 +131,4 @@ class ResumeTaskTool(BaseTool):
                 },
             )
 
-        return ToolResult.input_error(f"未实现's action: {action}")
+        return ToolResult.input_error(f"Unimplemented action: {action}")

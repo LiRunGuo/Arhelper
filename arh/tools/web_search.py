@@ -82,7 +82,7 @@ class WebSearchTool(BaseTool):
 
         DDGS = _import_ddgs()
         if DDGS is None:
-            return ToolResult.input_error("网络search需要安装search库: pip install ddgs")
+            return ToolResult.input_error("Web search requires the ddgs package. Install with: pip install ddgs")
 
         try:
             proxy_url = _get_proxy_url()

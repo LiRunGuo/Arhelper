@@ -1,15 +1,20 @@
 """
-toolconcurrent分级
+Tool concurrency scheduling
 
-参考 Claude Code StreamingToolExecutor 's三级分class：
-- READ_ONLY: 纯read（read_file/grep/glob），可完全concurrent
-- PARALLEL_SAFE: 无副作用但调外部服务（search_paper/web_fetch），可concurrent
-- EXCLUSIVE: 有副作用（write_file/edit_file/exec），requiredserial
+References Claude Code StreamingToolExecutor's three-level classification:
+- READ_ONLY: pure read (read_file/grep/glob), fully concurrent
+- PARALLEL_SAFE: no side-effects but calls external services (search_paper/web_fetch), concurrent
+- EXCLUSIVE: has side-effects (write_file/edit_file/exec), requires serial execution
 
-execute策略：
-1. 批量收集所有 READ_ONLY + PARALLEL_SAFE → asyncio.gather 一起execute
-2. EXCLUSIVE 按call顺序逐个execute
-3. 结果按 tool_call_id 配对return（保持 LLM 期望's顺序）
+Execution strategy — partition scheduling:
+Instead of two flat groups (all parallel then all exclusive), split tool_calls into
+ordered partitions that preserve the original call sequence:
+
+  Input: [read_file(A), read_file(B), write_file(C), read_file(D)]
+  Partitions: [[A,B] parallel] → [[C] exclusive] → [[D] parallel]
+
+This ensures write_file(C) runs before read_file(D), which the flat-group approach
+would violate by running D in parallel with A,B before C.
 """
 
 import asyncio
@@ -22,72 +27,115 @@ logger = get_logger(__name__)
 
 
 class ConcurrencyClass(str, Enum):
-    READ_ONLY = "read_only"        # 完全只读
-    PARALLEL_SAFE = "parallel_safe" # 无副作用但调外部
-    EXCLUSIVE = "exclusive"          # 有副作用，requiredserial
+    READ_ONLY = "read_only"        # Pure read-only
+    PARALLEL_SAFE = "parallel_safe" # No side-effects but calls external services
+    EXCLUSIVE = "exclusive"          # Has side-effects, requires serial execution
+
+
+def build_partitions(
+    tool_calls: List[Any],
+    get_class: Callable = None,
+) -> List[Tuple[str, List[Any]]]:
+    """Build ordered partitions preserving original tool call sequence.
+
+    Adjacent calls with the same concurrency category (PARALLEL or EXCLUSIVE)
+    are grouped into one partition. The partition type is either "parallel"
+    (for READ_ONLY + PARALLEL_SAFE) or "exclusive" (for EXCLUSIVE).
+
+    Args:
+        tool_calls: List of ToolCall objects
+        get_class: (ToolCall) -> ConcurrencyClass classifier function
+
+    Returns:
+        List of (partition_type, [tool_calls]) tuples where partition_type
+        is "parallel" or "exclusive".
+    """
+    if not tool_calls:
+        return []
+
+    partitions: List[Tuple[str, List[Any]]] = []
+    current_type: str = ""
+    current_calls: List[Any] = []
+
+    for tc in tool_calls:
+        cls = get_class(tc) if get_class else ConcurrencyClass.EXCLUSIVE
+        tc_type = "parallel" if cls in (ConcurrencyClass.READ_ONLY, ConcurrencyClass.PARALLEL_SAFE) else "exclusive"
+
+        if tc_type != current_type:
+            if current_calls:
+                partitions.append((current_type, current_calls))
+            current_type = tc_type
+            current_calls = [tc]
+        else:
+            current_calls.append(tc)
+
+    if current_calls:
+        partitions.append((current_type, current_calls))
+
+    return partitions
+
+
+DEFAULT_MAX_CONCURRENCY = 8
 
 
 async def execute_with_concurrency(
     tool_calls: List[Any],
     single_executor: Callable,
     get_class: Callable = None,
+    max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
 ) -> Dict[str, Any]:
-    """三级concurrentexecutetoolcall
+    """Execute tool calls with partition scheduling and concurrency limit
 
     Args:
-        tool_calls: ToolCall columntable
-        single_executor: async (ToolCall) → ToolResult 's单次executefunction
-        get_class: (ToolCall) → ConcurrencyClass 's分classfunction
+        tool_calls: ToolCall list
+        single_executor: async (ToolCall) -> ToolResult single execution function
+        get_class: (ToolCall) -> ConcurrencyClass classifier function
+        max_concurrency: Maximum number of parallel tool executions (default 8)
 
     Returns:
         {tc_id: ToolResult}
     """
     results_map: Dict[str, Any] = {}
 
-    # 分组
-    parallel_calls = []
-    exclusive_calls = []
+    partitions = build_partitions(tool_calls, get_class)
 
-    for tc in tool_calls:
-        cls = get_class(tc) if get_class else ConcurrencyClass.EXCLUSIVE
-        if cls in (ConcurrencyClass.READ_ONLY, ConcurrencyClass.PARALLEL_SAFE):
-            parallel_calls.append(tc)
+    for p_type, p_calls in partitions:
+        if p_type == "parallel":
+            logger.debug(f"[Concurrency] parallel execute {len(p_calls)} tool(s)")
+            semaphore = asyncio.Semaphore(max_concurrency)
+
+            async def _run_with_sem(tc, _sem=semaphore):
+                async with _sem:
+                    return await single_executor(tc)
+
+            tasks = [_run_with_sem(tc) for tc in p_calls]
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            for tc, r in zip(p_calls, results):
+                if isinstance(r, Exception):
+                    from arh.tools.base import ToolResult
+                    results_map[tc.id] = ToolResult.internal_error(str(r))
+                else:
+                    results_map[tc.id] = r
         else:
-            exclusive_calls.append(tc)
-
-    # concurrentexecute
-    if parallel_calls:
-        logger.debug(f"[Concurrency] concurrentexecute {len(parallel_calls)} 个tool")
-        tasks = [single_executor(tc) for tc in parallel_calls]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for tc, r in zip(parallel_calls, results):
-            if isinstance(r, Exception):
-                from arh.tools.base import ToolResult
-                results_map[tc.id] = ToolResult.internal_error(str(r))
-            else:
-                results_map[tc.id] = r
-
-    # serialexecute exclusive
-    if exclusive_calls:
-        logger.debug(f"[Concurrency] serialexecute {len(exclusive_calls)} 个 exclusive tool")
-        for tc in exclusive_calls:
-            results_map[tc.id] = await single_executor(tc)
+            logger.debug(f"[Concurrency] serial execute {len(p_calls)} exclusive tool(s)")
+            for tc in p_calls:
+                results_map[tc.id] = await single_executor(tc)
 
     return results_map
 
 
 def get_tool_concurrency_class(tool: Any) -> ConcurrencyClass:
-    """fromtoolinstance上read concurrency_class attribute
+    """Read concurrency_class attribute from tool instance
 
-    子class可覆盖 concurrency_class attribute；未覆盖时用 is_read_only() 推断：
-    - is_read_only=True → PARALLEL_SAFE（默认把只读tool视为concurrent安全）
-    - is_read_only=False → EXCLUSIVE
+    Subclasses can override concurrency_class attribute; when not overridden, infer from is_read_only():
+    - is_read_only=True -> PARALLEL_SAFE (default: treat read-only tools as concurrent-safe)
+    - is_read_only=False -> EXCLUSIVE
     """
     if tool is None:
         return ConcurrencyClass.EXCLUSIVE
     cls = getattr(tool, "concurrency_class", None)
     if cls is not None:
-        # 兼容 str or enum
+        # Compatible with str or enum
         if isinstance(cls, str):
             try:
                 return ConcurrencyClass(cls)
@@ -95,7 +143,7 @@ def get_tool_concurrency_class(tool: Any) -> ConcurrencyClass:
                 pass
         elif isinstance(cls, ConcurrencyClass):
             return cls
-    # 推断
+    # Infer
     try:
         if tool.is_read_only():
             return ConcurrencyClass.PARALLEL_SAFE

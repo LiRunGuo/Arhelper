@@ -61,7 +61,7 @@ class ExitPlanModeTool(BaseTool):
         return "提交计划申请execute"
 
     async def execute(self, **kwargs) -> ToolResult:
-        summary = self._require_str(kwargs, "summary", "计划摘要")
+        summary = self._require_str(kwargs, "summary", "summary")
 
         # 取 session_id（用于 PermissionMode 切换）
         session_id = ""
@@ -122,6 +122,6 @@ class ExitPlanModeTool(BaseTool):
         logger.info(f"[PlanMode] 计划已审批通ed，进入 EXECUTE mode: {summary[:80]}")
 
         return ToolResult.ok(
-            output=f"✓ 计划已批准，进入executemode。可以startexecutewrite性tool。",
+            output=f"✓ Plan approved, entering execution mode. You can now use write tools.",
             data={"plan_summary": summary, "state": "execute"},
         )

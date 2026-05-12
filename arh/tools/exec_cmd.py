@@ -60,9 +60,9 @@ class ExecTool(BaseTool):
                     "description": "Environment variable dict (optional, merged with current environment)",
                     "additionalProperties": {"type": "string"},
                 },
-                "yield_ms": {
+                "wait_ms": {
                     "type": "integer",
-                    "description": "Foreground execution wait time (ms), default 10000 (10 seconds). Auto-background after timeout.",
+                    "description": "Foreground wait time in milliseconds (default 10000 = 10 seconds). If the command doesn't finish within this time, it auto-transitions to background mode.",
                 },
                 "background": {
                     "type": "boolean",
@@ -70,7 +70,7 @@ class ExecTool(BaseTool):
                 },
                 "timeout": {
                     "type": "integer",
-                    "description": "Total timeout (seconds, 0=unlimited). In background mode, will attempt to terminate process after timeout.",
+                    "description": "Total execution timeout in seconds (default 0 = unlimited). In background mode, will attempt to terminate the process after timeout.",
                 },
             },
             "required": ["command"],
@@ -98,13 +98,16 @@ class ExecTool(BaseTool):
         command = self._require_str(kwargs, "command", "command")
         workdir = self._optional_str(kwargs, "workdir")
         env = kwargs.get("env") or {}
-        yield_ms = self._optional_int(kwargs, "yield_ms", default=10000, min_val=0, max_val=600000)
+        # Accept both wait_ms (new) and yield_ms (legacy) for backward compatibility
+        wait_ms = self._optional_int(kwargs, "wait_ms", default=None, min_val=0, max_val=600000)
+        if wait_ms is None:
+            wait_ms = self._optional_int(kwargs, "yield_ms", default=10000, min_val=0, max_val=600000)
         background = bool(kwargs.get("background", False))
         timeout_seconds = self._optional_int(kwargs, "timeout", default=0, min_val=0, max_val=7200)
 
         # env requiredis {str: str}
         if env and not isinstance(env, dict):
-            return ToolResult.input_error("env requiredisdict")
+            return ToolResult.input_error("env must be a dict")
         env_str = {str(k): str(v) for k, v in env.items()} if env else None
 
         # NOTE: 审批（approval_gate.check_exec）ed由 AgentLoop._execute_single in
@@ -136,8 +139,8 @@ class ExecTool(BaseTool):
                 },
             )
 
-        # 前台：wait yield_ms orprocessend
-        yield_seconds = yield_ms / 1000.0
+        # Foreground: wait wait_ms or process ends
+        yield_seconds = wait_ms / 1000.0
         exited = await process_manager.wait_for_exit(session.session_id, timeout=yield_seconds)
 
         # 若超ed yield_ms 仍未end + 指定总 timeout，continue等
@@ -161,13 +164,13 @@ class ExecTool(BaseTool):
         exit_code = chunk.get("exit_code")
 
         if still_running:
-            # 前台timeout但 yield_ms 设计：returned有output + session_id
+            # Foreground timed out but has partial output + session_id
             return ToolResult.ok(
                 output=(
-                    f"command仍inrun（ed超ed yield_ms={yield_ms}ms，自动背景化）。\n"
+                    f"Command still running (exceeded wait_ms={wait_ms}ms, auto-backgrounded).\n"
                     f"session_id={session.session_id}\n"
-                    f"后续请用 process tool（action=poll or log）查询进度。\n"
-                    f"\n--- edoutput ---\n{output}"
+                    f"Use process tool (action=poll or log) to check progress.\n"
+                    f"\n--- Output so far ---\n{output}"
                 ),
                 data={
                     "status": "running",
@@ -178,10 +181,10 @@ class ExecTool(BaseTool):
                 },
             )
 
-        # ed退出
+        # Exited
         success = exit_code == 0
         header = (
-            f"✓ commandcomplete exit_code={exit_code}"
+            f"✓ Command completed, exit_code={exit_code}"
             if success else
             f"✗ commandfailed exit_code={exit_code}"
         )

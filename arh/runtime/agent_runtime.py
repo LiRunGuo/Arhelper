@@ -795,22 +795,20 @@ class AgentRuntime:
                     is_amendment=True,
                 )
 
-            # 幻觉式"Falsecomplete"检测：
-            # 模型有时（尤其is面对复杂task时）会skip所有toolcall，
-            # 直接output一段"✅ complete"'s虚构总结。这种回复无法被 tracker
-            # 追踪to任何产物，但 LLM 文本里却声称createfile / 跑通测试。
-            # 检测条件：depth==0 + 0 toolcall + 文本含"complete/create/✅" 关key词。
-            # 命中时附加一条醒目's诚实性warning，让用户知道实际什么也没做。
+            # Hallucination / false completion detection:
+            # Sometimes the model skips all tool calls and outputs a fabricated "✅ completed" summary.
+            # This cannot be tracked to any real artifact, but the LLM text claims files were created / tests passed.
+            # Detection condition: depth==0 + 0 tool calls + text contains completion keywords + no tracked artifacts.
+            # When detected, append a prominent integrity warning so the user knows nothing was actually done.
             try:
                 if (self.depth == 0
                         and last_stream_end is not None
                         and last_stream_end.total_tool_calls == 0
                         and final_text
                         and (tracker is None or tracker.is_empty())):
-                    # check LLM isnot声称complete
                     claim_keywords = (
-                        "✅", "已complete", "已create", "complete构建", "构建complete",
-                        "已搭建", "已实现", "搭建complete", "item目complete", "taskcomplete",
+                        "✅", "已完成", "已创建", "完成构建", "构建完成",
+                        "已搭建", "已实现", "搭建完成", "项目完成", "任务完成",
                         "successfully", "created file", "built", "completed",
                         "done", "finished",
                     )
@@ -821,15 +819,14 @@ class AgentRuntime:
                     ]
                     if matched:
                         warn_text = (
-                            "⚠ 完整性warning：本轮 0 次toolcall、未create任何实际file，"
-                            f"但回复声称已complete（命中关key词：{', '.join(matched[:3])}）。\n"
-                            "这通常意味ing模型直接generate【Falsecomplete】总结，并没有True'sexecutetask。\n"
-                            "建议：发 /retry retry，or显式要求【先用 task_manage(create) "
-                            "split步骤，再逐步executetool】。"
+                            "Integrity warning: 0 tool calls were made and no files were created, "
+                            f"but the response claims completion (matched keywords: {', '.join(matched[:3])}).\n"
+                            "This usually means the model generated a fabricated summary without actually executing the task.\n"
+                            "Suggestion: send /retry, or explicitly request step-by-step execution with task_manage(create)."
                         )
                         logger.warning(
-                            f"[HallucinationCheck] dispatch complete但 0 tool/0 产物，"
-                            f"LLM 仍声称complete。matched={matched[:3]} text_len={len(final_text)}"
+                            f"[HallucinationCheck] dispatch complete with 0 tool calls / 0 artifacts, "
+                            f"but LLM claims completion. matched={matched[:3]} text_len={len(final_text)}"
                         )
                         yield TextComplete(
                             text=warn_text,
@@ -1035,11 +1032,13 @@ class AgentRuntime:
         persona_id: Optional[str] = None,
         parent_session: Optional[Any] = None,
         system_prompt_override: Optional[str] = None,
+        progress_callback: Optional[Any] = None,
     ):
-        """Spawn 一个子 Agent executetask（延迟导入避免loop引用）
+        """Spawn a child Agent to execute a task (lazy import to avoid circular reference)
 
         Args:
-            system_prompt_override: 若指定，子 Agent 用此 prompt 而not继承父 prompt
+            system_prompt_override: If specified, child Agent uses this prompt instead of inheriting parent
+            progress_callback: Optional callback invoked with progress dict on each turn
 
         Returns:
             AgentResponse object
@@ -1055,6 +1054,7 @@ class AgentRuntime:
             persona_id=persona_id,
             parent_session=parent_session,
             system_prompt_override=system_prompt_override,
+            progress_callback=progress_callback,
         )
 
     # ---- Checkpoint resume ----

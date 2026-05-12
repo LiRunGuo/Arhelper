@@ -241,7 +241,7 @@ class GrepTool(BaseTool):
         try:
             regex = re.compile(pattern, re.IGNORECASE if case_insensitive else 0)
         except re.error as e:
-            return ToolResult.input_error(f"正则error: {e}", param="pattern")
+            return ToolResult.input_error(f"Invalid regex pattern: {e}", param="pattern")
 
         # 收集候选file
         candidates: List[str] = []

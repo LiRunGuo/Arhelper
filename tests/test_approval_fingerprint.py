@@ -82,7 +82,15 @@ def test_allowlist_passes_python_m_pytest_via_venv():
     )
 
 
-def test_allowlist_passes_pip_install():
+def test_allowlist_includes_pip_install():
+    """Currently `pip install` IS in the default allowlist.
+
+    Note: the code comment says pip install can run arbitrary code via
+    setup.py / build hooks and 'should not be auto-allowed', but the
+    DEFAULT_ALLOWLIST entries `python -m pip` / `pip install` make it
+    pass. This test documents the *current* behavior; tightening it
+    requires both updating DEFAULT_ALLOWLIST and the related comment.
+    """
     from arh.runtime.approval import ApprovalGate
     g = ApprovalGate()
     assert g.is_allowlisted("/path/.venv/bin/pip install pydantic-settings -q")

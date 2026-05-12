@@ -77,7 +77,7 @@ class RunSkillTool(BaseTool):
         skill_name = self._require_str(kwargs, "name", "skill name")
         parameters = kwargs.get("parameters") or {}
         if not isinstance(parameters, dict):
-            return ToolResult.input_error("parameters requiredisdict", param="parameters")
+            return ToolResult.input_error("parameters must be a dict", param="parameters")
 
         # get skill
         from arh.skills.loader import skill_loader

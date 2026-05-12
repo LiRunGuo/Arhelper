@@ -23,13 +23,13 @@ llm:
   base_url: null      # 自定义 API 地址（可选，支持 ${ARH_LLM_BASE_URL} 替换）
   model: "gpt-3.5-turbo"
   temperature: 0.7
-  max_tokens: 2048
+  max_tokens: 65536
   # 流式 + 超时（参考 OpenHarness）
   stream: true              # 启用 stream=True，避免长响应撞硬 deadline
-  first_chunk_timeout: 60   # 从发请求到首个 chunk 到达的最大等待秒数
-  idle_timeout: 45          # 相邻两个 chunk 之间的最大空闲秒数
-  hard_deadline: 600        # 整个请求的绝对硬上限（10 分钟）
-  connect_timeout: 15       # httpx 连接超时
+  first_chunk_timeout: 120   # 从发请求到首个 chunk 到达的最大等待秒数
+  idle_timeout: 300           # 相邻两个 chunk 之间的最大空闲秒数
+  hard_deadline: 3600         # 整个请求的绝对硬上限（60 分钟）
+  connect_timeout: 30         # httpx 连接超时
   # LLM 故障转移（参考 OpenClaw + hermes-agent）
   # 当 rate_limit / overloaded / server_error / context_overflow 且重试耗尽时，
   # 自动切换到 fallback_models 列表中的下一个候选
