@@ -84,3 +84,7 @@ claude-code-sourcemap-main/
 # 临时测试文件
 /arh_test_write.txt
 /test_demo.txt
+
+# Legacy data 备份（迁移到 ~/.arh 后的留存，不进仓库）
+/data.legacy_backup/
+/logs.legacy_backup/

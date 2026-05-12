@@ -85,6 +85,31 @@ class ARHApp:
         logger.info("ARH - AI Research Helper initialization中...")
         logger.info("=" * 50)
 
+        # 1.5 Detect & warn about legacy repo-local mode.
+        # When the cwd contains data/arh.db (left over from older versions or
+        # `git clone`'d snapshots), ARH treats the cwd as ARH_HOME — meaning
+        # ~/.arh/.env will NOT be loaded. This silently breaks fresh setups.
+        try:
+            from arh.core.paths import is_legacy_mode, get_arh_home
+            if is_legacy_mode():
+                home = get_arh_home()
+                logger.warning("=" * 60)
+                logger.warning(
+                    "Detected legacy repo-local mode: ARH_HOME=%s",
+                    home,
+                )
+                logger.warning(
+                    "  -> ~/.arh/.env and ~/.arh/config.yaml will NOT be loaded."
+                )
+                logger.warning(
+                    "  -> If this is unintentional, run `arh migrate-home` "
+                    "to move data to ~/.arh, OR set `export ARH_HOME=~/.arh` "
+                    "to override."
+                )
+                logger.warning("=" * 60)
+        except Exception:
+            pass
+
         # 2. database
         try:
             from arh.data.database import DatabaseManager

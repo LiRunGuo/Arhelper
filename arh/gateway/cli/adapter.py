@@ -63,13 +63,29 @@ def _try_load_prompt_session(
         from prompt_toolkit.auto_suggest import AutoSuggestFromHistory
         from prompt_toolkit.styles import Style
         from prompt_toolkit.key_binding import KeyBindings
+        from prompt_toolkit.formatted_text import FormattedText
+        import shutil as _shutil
 
         Path(history_path).parent.mkdir(parents=True, exist_ok=True)
 
         style = Style.from_dict({
             "prompt": "ansicyan bold",
             "auto-suggestion": "fg:#888888 italic",
+            "bottom-toolbar": "noreverse",
+            "bottom-toolbar.text": "fg:#6b7280",
         })
+
+        def _bottom_rule():
+            """Build a dim full-width horizontal rule for the bottom toolbar.
+
+            Re-evaluated by prompt_toolkit on every render, so terminal-resize
+            yields the correct width.
+            """
+            try:
+                cols = _shutil.get_terminal_size(fallback=(80, 24)).columns
+            except Exception:
+                cols = 80
+            return FormattedText([("class:bottom-toolbar.text", "─" * max(cols, 20))])
 
         # Default history-based AutoSuggest fallback
         history_suggest = AutoSuggestFromHistory()
@@ -115,6 +131,15 @@ def _try_load_prompt_session(
             mouse_support=False,
             multiline=multiline,
             key_bindings=kb,
+            # Don't reserve any vertical space for the completion menu
+            # (default is 8 lines — would make the input box look "tall"
+            # even when no completions are showing).
+            reserve_space_for_menu=0,
+            # Render a dim full-width horizontal rule directly below the input
+            # buffer. prompt_toolkit re-renders this whenever the input
+            # repaints (typing / resize) and "promotes" it into scrollback
+            # together with the prompt when the user submits.
+            bottom_toolbar=lambda: _bottom_rule(),
         )
         return session
     except ImportError:
@@ -574,22 +599,39 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
             pass
 
         loop = asyncio.get_event_loop()
+        import shutil as _shutil
+        import sys as _sys
+
+        def _print_separator():
+            """Print a dim full-width horizontal line above the input box.
+
+            Uses shutil.get_terminal_size() so the width is re-read on every
+            call (handles terminal resize). Writes directly to stdout with
+            an ANSI dim escape — no Rich involvement, no caching surprises.
+            """
+            try:
+                cols = _shutil.get_terminal_size(fallback=(80, 24)).columns
+            except Exception:
+                cols = 80
+            line = "─" * max(cols, 20)
+            _sys.stdout.write(f"\033[2m{line}\033[0m\n")
+            _sys.stdout.flush()
+
         while self._running:
             try:
-                # Print colored border above input (Claude Code style)
-                from arh.ui.theme import COLORS
-                print(f"\033[90m{chr(9472) * 60}\033[0m")  # Dimmed horizontal line
-                
+                # Top separator before the input box.
+                # The BOTTOM rule is drawn by prompt_toolkit's bottom_toolbar
+                # while the input is active — see _try_load_prompt_session().
+                _print_separator()
+
                 # Prefer prompt_toolkit
                 if self._prompt_session is not None:
-                    line = await self._prompt_session.prompt_async("ARH> ")
+                    line = await self._prompt_session.prompt_async("❯ ")
                     line = (line or "").strip()
                 else:
-                    # Degradation path: bare input
-                    line = await loop.run_in_executor(None, lambda: input("ARH> ").strip())
-                
-                # Print colored border below input (after processing)
-                # (This will be printed after the response, so we skip here)
+                    # Degradation path: bare input — print bottom rule manually.
+                    line = await loop.run_in_executor(None, lambda: input("❯ ").strip())
+                    _print_separator()
 
                 if not line:
                     continue
@@ -616,10 +658,6 @@ class CLIAdapter(BaseAdapter, OutboundMixin, StreamingMixin, MessageNormalizeMix
                     except Exception as e:
                         logger.error(f"Stream processing exception: {e}", exc_info=True)
                         print(f"\n{chr(10060)} Processing exception: {e}\n")
-                    
-                    # Print bottom border after response (Claude Code style)
-                    from arh.ui.theme import COLORS
-                    print(f"\033[90m{chr(9472) * 60}\033[0m")
 
                     # Consume /queue: auto-dispatch queued messages sequentially
                     await self._drain_queue()
