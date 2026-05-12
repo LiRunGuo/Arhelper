@@ -419,6 +419,8 @@ class AgentRuntime:
                 # - 主 provider 明确 auth_failed → 降级（key 错了不重试）
                 # - unreachable 可能是瞬时网络故障，让 LLM 调用自己去尝试 + 重试
                 # - 无健康替代时不盲目降级（避免切到没装模型的 ollama）
+                # 同时：相同配置下复用 ProviderCache 缓存的实例（消除每轮重建 httpx Client）
+                from arh.llm.provider_cache import get_or_build as cached_provider
                 active_provider_name = config.llm.provider
                 try:
                     from arh.llm.provider_registry import provider_registry
@@ -437,7 +439,6 @@ class AgentRuntime:
                                     f"[Provider] 主 provider {config.llm.provider} "
                                     f"状态为 {primary_info.health_status}，自动切换到 {alt.name}"
                                 )
-                                provider_cls = alt_cls
                                 active_provider_name = alt.name
                                 # 用替代 provider 的配置
                                 alt_cfg = config.llm.model_dump()
@@ -449,15 +450,19 @@ class AgentRuntime:
                                 import os
                                 if alt.env_key:
                                     alt_cfg["api_key"] = os.environ.get(alt.env_key, "") or "any"
-                                provider = provider_cls(alt_cfg)
+                                provider = cached_provider(alt.name, alt_cfg, alt_cls)
                             else:
-                                provider = provider_cls(config.llm.model_dump())
+                                provider = cached_provider(
+                                    config.llm.provider, config.llm.model_dump(), provider_cls,
+                                )
                         else:
                             logger.warning(
                                 f"[Provider] 主 provider 认证失败但无健康替代，"
                                 f"仍用 {config.llm.provider}（会报 auth 错）"
                             )
-                            provider = provider_cls(config.llm.model_dump())
+                            provider = cached_provider(
+                                config.llm.provider, config.llm.model_dump(), provider_cls,
+                            )
                     else:
                         # 不降级（healthy/unknown/unreachable 都直接用主 provider）
                         if primary_info and primary_info.health_status == "unreachable":
@@ -465,10 +470,14 @@ class AgentRuntime:
                                 f"[Provider] 主 provider {config.llm.provider} 探测为 unreachable，"
                                 f"但仍尝试调用（可能是探测瞬时故障或探测端点差异）"
                             )
-                        provider = provider_cls(config.llm.model_dump())
+                        provider = cached_provider(
+                            config.llm.provider, config.llm.model_dump(), provider_cls,
+                        )
                 except Exception as e:
                     logger.debug(f"Provider 健康检查失败（忽略）: {e}")
-                    provider = provider_cls(config.llm.model_dump())
+                    provider = cached_provider(
+                        config.llm.provider, config.llm.model_dump(), provider_cls,
+                    )
 
             # 工具
             if not tool_registry.list_tools():
@@ -1047,13 +1056,16 @@ class AgentRuntime:
         from arh.core.agent_loop import AgentLoop
         from arh.tools.registry import tool_registry
         from arh.llm.registry import llm_registry
+        from arh.llm.provider_cache import get_or_build as cached_provider
         from arh.core.config import get_config
 
         config = get_config()
         provider_cls = llm_registry.get(config.llm.provider)
         if provider_cls is None:
             return AgentResponse.from_error(f"LLM provider {config.llm.provider} 未注册")
-        provider = provider_cls(config.llm.model_dump())
+        provider = cached_provider(
+            config.llm.provider, config.llm.model_dump(), provider_cls,
+        )
 
         loop = AgentLoop(
             provider=provider,

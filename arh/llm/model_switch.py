@@ -351,6 +351,13 @@ async def switch_model(
                         f"{pdef.id}/{norm_model} (transport={pdef.transport}, "
                         f"class={provider_cls.__name__})"
                     )
+                # 切模型后失效缓存：旧 (provider, model) 的实例不再使用，
+                # 让其它无 _active_provider 的并发场景也用新配置
+                try:
+                    from arh.llm.provider_cache import invalidate as invalidate_provider_cache
+                    invalidate_provider_cache()
+                except Exception:
+                    pass
             else:
                 logger.warning(
                     f"[ModelSwitch] 未找到 provider 类: {pdef.id} "

@@ -15,6 +15,7 @@ PersonaManager — 人格管理系统
 - resolve_for_conversation(conv_id) → Persona  按优先级解析人格
 """
 
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -52,8 +53,36 @@ class PersonaManager:
         self._cache: Dict[str, Any] = {}
         self._initialized = False
 
+    @contextmanager
+    def _session_scope(self):
+        """统一 DB session 生命周期管理（参考 ConversationManager._session_scope）。
+
+        替代 7 处手写 try/commit/rollback：
+        - 不再泄漏 session（旧代码全无 close 调用）
+        - 异常自动 rollback + 记日志
+        - 无 db_manager 时 yield None
+        """
+        if not self._db:
+            yield None
+            return
+        session = self._db.get_session()
+        try:
+            yield session
+        except Exception as e:
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"DB 操作失败: {e}", exc_info=True)
+            raise
+        finally:
+            try:
+                session.close()
+            except Exception:
+                pass
+
     def _get_session(self):
-        """获取数据库 session"""
+        """**已弃用** — 仅为向后兼容外部测试代码保留。"""
         if self._db:
             return self._db.get_session()
         return None
@@ -72,210 +101,161 @@ class PersonaManager:
         """确保预置人格存在"""
         from arh.data.models import Persona
 
-        session = self._get_session()
-        if not session:
-            return
-
         try:
-            # 检查是否已存在预置人格
-            existing = session.query(Persona).filter(
-                Persona.id.in_(["default", "research"])
-            ).all()
+            with self._session_scope() as session:
+                if session is None:
+                    return
+                # 检查是否已存在预置人格
+                existing = session.query(Persona).filter(
+                    Persona.id.in_(["default", "research"])
+                ).all()
 
-            existing_ids = {p.id for p in existing}
+                existing_ids = {p.id for p in existing}
 
-            if "default" not in existing_ids:
-                default = Persona(
-                    id="default",
-                    name="通用助手",
-                    system_prompt=DEFAULT_SYSTEM_PROMPT,
-                    description="友好且知识渊博的 AI 助手，适合日常对话和问题解答。",
-                    is_default=True,
-                    created_at=datetime.utcnow(),
-                )
-                session.add(default)
+                if "default" not in existing_ids:
+                    default = Persona(
+                        id="default",
+                        name="通用助手",
+                        system_prompt=DEFAULT_SYSTEM_PROMPT,
+                        description="友好且知识渊博的 AI 助手，适合日常对话和问题解答。",
+                        is_default=True,
+                        created_at=datetime.utcnow(),
+                    )
+                    session.add(default)
 
-            if "research" not in existing_ids:
-                research = Persona(
-                    id="research",
-                    name="科研助手",
-                    system_prompt=RESEARCH_SYSTEM_PROMPT,
-                    description="专业的科研助手，聚焦论文检索、领域分析和研究建议。",
-                    is_default=False,
-                    created_at=datetime.utcnow(),
-                )
-                session.add(research)
+                if "research" not in existing_ids:
+                    research = Persona(
+                        id="research",
+                        name="科研助手",
+                        system_prompt=RESEARCH_SYSTEM_PROMPT,
+                        description="专业的科研助手，聚焦论文检索、领域分析和研究建议。",
+                        is_default=False,
+                        created_at=datetime.utcnow(),
+                    )
+                    session.add(research)
 
-            session.commit()
-        except Exception as e:
-            session.rollback()
-            logger.error(f"初始化预置人格失败: {e}")
+                session.commit()
+        except Exception:
+            pass
 
     def get_default(self):
         """获取默认人格"""
         return self.get("default")
 
     def get(self, persona_id: str):
-        """获取指定人格
-
-        Args:
-            persona_id: 人格 ID
-
-        Returns:
-            Persona 对象，不存在返回 None
-        """
+        """获取指定人格"""
         from arh.data.models import Persona
 
         # 检查缓存
         if persona_id in self._cache:
             return self._cache[persona_id]
 
-        session = self._get_session()
-        if not session:
-            return None
-
         try:
-            persona = session.query(Persona).filter(
-                Persona.id == persona_id
-            ).first()
-            if persona:
-                session.expunge(persona)
-                self._cache[persona_id] = persona
-            return persona
-        except Exception as e:
-            logger.error(f"获取人格失败: {e}")
-            session.rollback()
+            with self._session_scope() as session:
+                if session is None:
+                    return None
+                persona = session.query(Persona).filter(
+                    Persona.id == persona_id
+                ).first()
+                if persona:
+                    session.expunge(persona)
+                    self._cache[persona_id] = persona
+                return persona
+        except Exception:
             return None
 
     def list_all(self) -> List[Any]:
         """列出所有人格"""
         from arh.data.models import Persona
 
-        session = self._get_session()
-        if not session:
-            return []
-
         try:
-            personas = session.query(Persona).order_by(
-                Persona.is_default.desc(),
-                Persona.created_at.asc(),
-            ).all()
-            session.expunge_all()
-            return personas
-        except Exception as e:
-            logger.error(f"列出生格失败: {e}")
-            session.rollback()
+            with self._session_scope() as session:
+                if session is None:
+                    return []
+                personas = session.query(Persona).order_by(
+                    Persona.is_default.desc(),
+                    Persona.created_at.asc(),
+                ).all()
+                session.expunge_all()
+                return personas
+        except Exception:
             return []
 
     def create(self, persona_id: str, name: str, system_prompt: str, description: str = "") -> Any:
-        """创建自定义人格
-
-        Args:
-            persona_id: 人格 ID
-            name: 人格名称
-            system_prompt: 系统提示词
-            description: 人格描述
-
-        Returns:
-            创建的 Persona 对象
-        """
+        """创建自定义人格"""
         from arh.data.models import Persona
 
-        session = self._get_session()
-        if not session:
-            return None
-
         try:
-            persona = Persona(
-                id=persona_id,
-                name=name,
-                system_prompt=system_prompt,
-                description=description,
-                is_default=False,
-                created_at=datetime.utcnow(),
-            )
-            session.add(persona)
-            session.commit()
-            session.expunge(persona)
-            self._cache[persona_id] = persona
-            logger.info(f"创建人格: {persona_id} ({name})")
-            return persona
-        except Exception as e:
-            session.rollback()
-            logger.error(f"创建人格失败: {e}")
+            with self._session_scope() as session:
+                if session is None:
+                    return None
+                persona = Persona(
+                    id=persona_id,
+                    name=name,
+                    system_prompt=system_prompt,
+                    description=description,
+                    is_default=False,
+                    created_at=datetime.utcnow(),
+                )
+                session.add(persona)
+                session.commit()
+                session.expunge(persona)
+                self._cache[persona_id] = persona
+                logger.info(f"创建人格: {persona_id} ({name})")
+                return persona
+        except Exception:
             return None
 
     def update(self, persona_id: str, **kwargs) -> bool:
-        """更新人格
-
-        Args:
-            persona_id: 人格 ID
-            **kwargs: 要更新的字段
-
-        Returns:
-            是否更新成功
-        """
+        """更新人格"""
         from arh.data.models import Persona
 
-        session = self._get_session()
-        if not session:
-            return False
-
         try:
-            persona = session.query(Persona).filter(
-                Persona.id == persona_id
-            ).first()
-            if not persona:
-                return False
+            with self._session_scope() as session:
+                if session is None:
+                    return False
+                persona = session.query(Persona).filter(
+                    Persona.id == persona_id
+                ).first()
+                if not persona:
+                    return False
 
-            for key, value in kwargs.items():
-                if hasattr(persona, key):
-                    setattr(persona, key, value)
+                for key, value in kwargs.items():
+                    if hasattr(persona, key):
+                        setattr(persona, key, value)
 
-            session.commit()
-            # 更新缓存
-            session.expunge(persona)
-            self._cache[persona_id] = persona
-            return True
-        except Exception as e:
-            session.rollback()
-            logger.error(f"更新人格失败: {e}")
+                session.commit()
+                # 更新缓存
+                session.expunge(persona)
+                self._cache[persona_id] = persona
+                return True
+        except Exception:
             return False
 
     def delete(self, persona_id: str) -> bool:
-        """删除人格（预置人格不可删除）
-
-        Args:
-            persona_id: 人格 ID
-
-        Returns:
-            是否删除成功
-        """
+        """删除人格（预置人格不可删除）"""
         if persona_id in ("default", "research"):
             logger.warning(f"预置人格不可删除: {persona_id}")
             return False
 
         from arh.data.models import Persona
 
-        session = self._get_session()
-        if not session:
-            return False
-
         try:
-            persona = session.query(Persona).filter(
-                Persona.id == persona_id
-            ).first()
-            if not persona:
-                return False
+            with self._session_scope() as session:
+                if session is None:
+                    return False
+                persona = session.query(Persona).filter(
+                    Persona.id == persona_id
+                ).first()
+                if not persona:
+                    return False
 
-            session.delete(persona)
-            session.commit()
-            self._cache.pop(persona_id, None)
-            logger.info(f"删除人格: {persona_id}")
-            return True
-        except Exception as e:
-            session.rollback()
-            logger.error(f"删除人格失败: {e}")
+                session.delete(persona)
+                session.commit()
+                self._cache.pop(persona_id, None)
+                logger.info(f"删除人格: {persona_id}")
+                return True
+        except Exception:
             return False
 
     def resolve_for_conversation(self, conv_id: str = None, persona_id: str = None):

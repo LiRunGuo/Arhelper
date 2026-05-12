@@ -66,6 +66,12 @@ class ARHApp:
         self.gateway: Optional[Gateway] = None
         self.runtime: Optional[AgentRuntime] = None
 
+        # ServiceContainer：Phase 2 引入的 IoC 骨架
+        # 当前包装现有的 15 个全局单例；后续 Phase 调用方可选用 container.get(name)
+        # 取代 from xxx import singleton
+        from arh.core.services import get_default_container
+        self.services = get_default_container()
+
     async def init(self) -> None:
         """初始化应用"""
         # 1. 加载配置 & 日志
@@ -238,6 +244,24 @@ class ARHApp:
         self.gateway.set_default_stream_runtime(self.runtime.dispatch_stream)
         logger.info(f"AgentRuntime 构建完成: id={self.runtime.runtime_id} (流式接口已启用)")
 
+        # 11.1 ServiceContainer 登记：所有全局单例都已初始化完毕
+        # 后续 Phase 的代码可以从 container 取，绕开"from xxx import singleton"硬编码
+        try:
+            from arh.core.services import register_default_singletons
+            register_default_singletons(self.services)
+            # 把 db / cache / runtime / gateway 也登记进去（这些不是模块级单例）
+            if self._db:
+                self.services.register_instance("db", self._db)
+            if self._cache:
+                self.services.register_instance("cache", self._cache)
+            self.services.register_instance("runtime", self.runtime)
+            self.services.register_instance("gateway", self.gateway)
+            logger.info(
+                f"ServiceContainer 已登记 {len(self.services.list_services())} 个服务"
+            )
+        except Exception as e:
+            logger.warning(f"ServiceContainer 登记失败（不影响主流程）: {e}")
+
         # 11.5 注册审批回调（CLI 优先，否则 fallback 到自动拒绝）
         try:
             from arh.runtime import approval_gate
@@ -303,6 +327,13 @@ class ARHApp:
 
         if self._cache:
             await self._cache.close()
+
+        # 清空 Provider 缓存（释放 httpx Client 连接池）
+        try:
+            from arh.llm.provider_cache import invalidate as invalidate_provider_cache
+            invalidate_provider_cache()
+        except Exception:
+            pass
 
         logger.info("ARH 已停止")
 
@@ -399,11 +430,16 @@ class ARHApp:
                 k, v = kv.split("=", 1)
                 ov.set(k.strip(), v.strip())
                 ov.save()
+                # 配置变更失效 ProviderCache，下次 dispatch 用新配置重建
+                from arh.llm.provider_cache import invalidate as invalidate_provider_cache
+                invalidate_provider_cache()
                 return f"✓ 已设置 {k.strip()}={v.strip()!r}（持久化到 data/llm_state/runtime.json）"
             elif args.startswith("unset "):
                 k = args[6:].strip()
                 ov.unset(k)
                 ov.save()
+                from arh.llm.provider_cache import invalidate as invalidate_provider_cache
+                invalidate_provider_cache()
                 return f"✓ 已取消 {k}"
             elif args == "probe":
                 await provider_registry.probe_all()
